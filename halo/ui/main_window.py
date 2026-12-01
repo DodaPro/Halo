@@ -27,6 +27,7 @@ from ..core.settings import Settings
 from ..core.engines import office_engine
 from . import i18n
 from .i18n import t
+from .radial import RadialController
 
 DARK_QSS = """
 QWidget { background:#0B0F14; color:#EAF4F8; font-size:14px; }
@@ -174,6 +175,13 @@ class MainWindow(QMainWindow):
         self._apply_theme()
         self._build_tray()
 
+        # The signature interaction: drag + activation key -> radial
+        # circle -> drop on a format -> real jobs on the same queue.
+        # Live on Windows; a no-op elsewhere (returns False).
+        self.radial = RadialController(self, settings,
+                                       self._radial_convert)
+        self.radial.start()
+
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._refresh_jobs)
         self.timer.start(200)
@@ -299,10 +307,13 @@ class MainWindow(QMainWindow):
             if item.widget():
                 item.widget().deleteLater()
 
-    def _convert_all(self):
-        out_dir = None
+    def _output_dir(self):
         if self.settings.get("output_mode") == "fixed":
-            out_dir = self.settings.get("output_dir") or None
+            return self.settings.get("output_dir") or None
+        return None
+
+    def _convert_all(self):
+        out_dir = self._output_dir()
         for entry in list(self.staged):
             target = entry["combo"].currentData()
             if target:
@@ -310,6 +321,16 @@ class MainWindow(QMainWindow):
                                      out_dir=out_dir)
                 self._add_job_row(job)
                 self._unstage(entry)
+
+    def _radial_convert(self, files, target_ext):
+        """A drop on the radial circle: one real job per file, on the
+        same queue as window conversions. Results land next to the
+        originals (or in the fixed output folder); the tray reports
+        each finished job even while the window is hidden."""
+        out_dir = self._output_dir()
+        for path in files:
+            job = self.queue.add(path, target_ext, out_dir=out_dir)
+            self._add_job_row(job)
 
     # -- jobs ----------------------------------------------------------
     def _add_job_row(self, job):
@@ -380,6 +401,7 @@ class MainWindow(QMainWindow):
         self.activateWindow()
 
     def _quit(self):
+        self.radial.stop()
         self.tray.hide()
         from PySide6.QtWidgets import QApplication
         QApplication.quit()

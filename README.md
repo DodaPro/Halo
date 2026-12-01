@@ -4,7 +4,8 @@ Offline desktop file converter for Windows — drag a file, hold the
 activation key, drop it on a format in the radial circle, and it is
 really re-encoded on your machine. Nothing is ever uploaded.
 
-**Status:** Phase 1 in development (core + engines). The Phase 0 radial
+**Status:** Phase 1 core complete; the radial widget is now integrated
+and wired to real conversions (drop on a segment = a real job). The Phase 0 radial
 prototype lives in `prototype/` — see `prototype/README.md` for how to
 try it on Windows.
 

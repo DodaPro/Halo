@@ -18,6 +18,7 @@ Engine keys:
     pdf     PyMuPDF / pdf2docx / pdfplumber / python-pptx document work
     ocr     Tesseract OCR -> text
     office  MS Office (COM) or LibreOffice (soffice), detection-based
+    text    built-in plain-text work (PyMuPDF / python-docx)
 """
 
 # target: (target_extension, engine_key)
@@ -185,6 +186,13 @@ REGISTRY = {
         "category": "office",
         "targets": [
             (".docx", "office"), (".pdf", "office"), (".txt", "office"),
+        ],
+    },
+    # ---------------- Plain text ----------------
+    ".txt": {
+        "category": "document",
+        "targets": [
+            (".pdf", "text"), (".docx", "text"), (".html", "text"),
         ],
     },
 }
