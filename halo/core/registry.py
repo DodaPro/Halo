@@ -19,6 +19,8 @@ Engine keys:
     ocr     Tesseract OCR -> text
     office  MS Office (COM) or LibreOffice (soffice), detection-based
     text    built-in plain-text work (PyMuPDF / python-docx)
+    sheets  built-in spreadsheet work (openpyxl / odfpy) — the
+            no-Office fallback for spreadsheet routes
 """
 
 # target: (target_extension, engine_key)
@@ -186,6 +188,12 @@ REGISTRY = {
         "category": "office",
         "targets": [
             (".docx", "office"), (".pdf", "office"), (".txt", "office"),
+        ],
+    },
+    ".csv": {
+        "category": "office",
+        "targets": [
+            (".xlsx", "sheets"), (".pdf", "sheets"), (".ods", "sheets"),
         ],
     },
     # ---------------- Plain text ----------------

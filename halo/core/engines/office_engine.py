@@ -57,6 +57,13 @@ def find_ms_office():
         return False
 
 
+def available():
+    """True when a real Office suite can be used (MS Office COM or
+    LibreOffice). The dispatcher falls back to the built-in sheets
+    engine for spreadsheet routes when this is False."""
+    return bool(find_ms_office() or find_soffice())
+
+
 def detection_report():
     """What the settings screen shows about Office availability."""
     return {

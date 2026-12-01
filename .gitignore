@@ -7,5 +7,7 @@ dist/
 *.egg-info/
 .venv/
 venv/
-tools/ffmpeg/*.exe
-tools/tesseract/*.exe
+tools/ffmpeg/
+tools/tesseract/
+tools/potrace/
+tools/downloads/

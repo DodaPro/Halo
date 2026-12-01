@@ -18,7 +18,7 @@ from PySide6.QtGui import QAction, QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
     QLabel, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton,
-    QScrollArea, QSystemTrayIcon, QVBoxLayout, QWidget,
+    QScrollArea, QSizePolicy, QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
 from ..core import detector, registry
@@ -168,7 +168,8 @@ class MainWindow(QMainWindow):
         i18n.set_language(settings.get("language"))
         self.setWindowTitle(t("app_name"))
         self.setWindowIcon(app_icon())
-        self.resize(680, 560)
+        self.resize(760, 620)
+        self.setMinimumSize(560, 480)
         self.setAcceptDrops(True)
         self._apply_layout_direction()
         self._build_ui()
@@ -209,9 +210,11 @@ class MainWindow(QMainWindow):
         from PySide6.QtWidgets import QFrame
         self.drop_frame = QFrame()
         self.drop_frame.setObjectName("drop")
+        self.drop_frame.setMinimumHeight(96)
         drop_layout = QVBoxLayout(self.drop_frame)
         drop_label = QLabel(t("drop_here"))
         drop_label.setAlignment(Qt.AlignCenter)
+        drop_label.setWordWrap(True)
         drop_layout.addWidget(drop_label)
         add_btn = QPushButton(t("add_files"))
         add_btn.clicked.connect(self._browse)
@@ -236,7 +239,14 @@ class MainWindow(QMainWindow):
         jobs_title = QLabel(t("jobs"))
         root.addWidget(jobs_title)
         self.jobs_box = QVBoxLayout()
-        root.addLayout(self.jobs_box)
+        jobs_holder = QWidget()
+        jobs_holder_layout = QVBoxLayout(jobs_holder)
+        jobs_holder_layout.addLayout(self.jobs_box)
+        jobs_holder_layout.addStretch(1)
+        jobs_area = QScrollArea()
+        jobs_area.setWidgetResizable(True)
+        jobs_area.setWidget(jobs_holder)
+        root.addWidget(jobs_area, 1)
         clear_btn = QPushButton(t("clear_done"))
         clear_btn.clicked.connect(self._clear_finished)
         root.addWidget(clear_btn)
@@ -280,10 +290,18 @@ class MainWindow(QMainWindow):
     def _stage_file(self, path):
         ext = detector.detect(path)
         targets = registry.targets_for(ext) if ext else []
-        row = QHBoxLayout()
+        # Vertical card per file: a single horizontal row (name + combo
+        # + button) overflows and clips in RTL layouts — cards wrap.
+        card = QVBoxLayout()
+        top = QHBoxLayout()
         name = QLabel(os.path.basename(path))
-        name.setMinimumWidth(220)
-        row.addWidget(name)
+        name.setWordWrap(True)
+        name.setToolTip(path)
+        top.addWidget(name, 1)
+        remove = QPushButton(t("remove"))
+        remove.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        top.addWidget(remove)
+        card.addLayout(top)
         combo = QComboBox()
         if targets:
             for target_ext, _engine in targets:
@@ -291,21 +309,24 @@ class MainWindow(QMainWindow):
         else:
             combo.addItem(t("unsupported"), None)
             combo.setEnabled(False)
-        row.addWidget(combo)
-        remove = QPushButton(t("remove"))
-        entry = {"path": path, "combo": combo, "row": row}
+        card.addWidget(combo)
+        entry = {"path": path, "combo": combo, "row": card}
         remove.clicked.connect(lambda _=False, e=entry: self._unstage(e))
-        row.addWidget(remove)
-        self.files_box.addLayout(row)
+        self.files_box.addLayout(card)
         self.staged.append(entry)
+
+    @staticmethod
+    def _delete_layout(layout):
+        while layout.count():
+            item = layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+            elif item.layout():
+                MainWindow._delete_layout(item.layout())
 
     def _unstage(self, entry):
         self.staged.remove(entry)
-        row = entry["row"]
-        while row.count():
-            item = row.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        self._delete_layout(entry["row"])
 
     def _output_dir(self):
         if self.settings.get("output_mode") == "fixed":
@@ -334,20 +355,29 @@ class MainWindow(QMainWindow):
 
     # -- jobs ----------------------------------------------------------
     def _add_job_row(self, job):
-        row = QHBoxLayout()
+        # Vertical card: label + cancel on top, progress bar below,
+        # status as a WRAPPING label — long error text must never push
+        # the row off-screen or clip (the RTL bug from the first
+        # Windows test).
+        card = QVBoxLayout()
+        top = QHBoxLayout()
         label = QLabel(job.label())
-        label.setMinimumWidth(220)
+        label.setWordWrap(True)
+        top.addWidget(label, 1)
+        cancel = QPushButton(t("cancel"))
+        cancel.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        cancel.clicked.connect(lambda _=False, j=job: self.queue.cancel(j.id))
+        top.addWidget(cancel)
+        card.addLayout(top)
         bar = QProgressBar()
         bar.setRange(0, 100)
+        card.addWidget(bar)
         status = QLabel(t("status_queued"))
-        cancel = QPushButton(t("cancel"))
-        cancel.clicked.connect(lambda _=False, j=job: self.queue.cancel(j.id))
-        row.addWidget(label)
-        row.addWidget(bar, 1)
-        row.addWidget(status)
-        row.addWidget(cancel)
-        self.jobs_box.addLayout(row)
-        self.job_rows[job.id] = (job, bar, status, cancel, row)
+        status.setWordWrap(True)
+        status.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        card.addWidget(status)
+        self.jobs_box.addLayout(card)
+        self.job_rows[job.id] = (job, bar, status, cancel, card)
 
     def _refresh_jobs(self):
         status_text = {
@@ -375,10 +405,7 @@ class MainWindow(QMainWindow):
         self.queue.clear_finished()
         for job_id, (job, _b, _s, _c, row) in list(self.job_rows.items()):
             if job.status in (DONE, FAILED, CANCELLED):
-                while row.count():
-                    item = row.takeAt(0)
-                    if item.widget():
-                        item.widget().deleteLater()
+                self._delete_layout(row)
                 del self.job_rows[job_id]
 
     # -- window/tray behaviour ------------------------------------------

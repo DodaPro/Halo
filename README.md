@@ -9,6 +9,23 @@ and wired to real conversions (drop on a segment = a real job). The Phase 0 radi
 prototype lives in `prototype/` — see `prototype/README.md` for how to
 try it on Windows.
 
+## Run it (Windows, from source)
+
+1. `run_halo.bat` — first run installs the Python requirements and
+   downloads the portable tools automatically (next step), then Halo
+   starts in the system tray.
+2. `setup.bat` — one-time portable tools setup (also run automatically
+   by `run_halo.bat` when needed): downloads FFmpeg (GPL build) and
+   Tesseract OCR + Arabic/English data into the local `tools\` folder.
+   Nothing is installed system-wide and the PATH is never touched;
+   Halo finds the binaries in `tools\` first, then on the PATH.
+3. Drag any file, hold **Alt** (configurable), drop it on a format in
+   the circle — the converted file lands next to the original.
+
+Spreadsheet conversions (XLSX/CSV → PDF/CSV/ODS) work even with no
+Office installed, via the built-in sheets engine; when Microsoft
+Office or LibreOffice *is* installed, Halo prefers it for fidelity.
+
 ## Decisions (locked)
 
 - License: **GPLv3** (bundled FFmpeg is GPL; its license ships with it)

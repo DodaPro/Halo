@@ -72,7 +72,13 @@ def _shape(line):
 
 
 def _to_pdf(src, target_ext, out_dir):
-    import fitz  # PyMuPDF
+    try:
+        import fitz  # PyMuPDF
+    except ImportError as exc:
+        raise ConversionError(
+            "PyMuPDF is not installed (%s). Run run_halo.bat once "
+            "so Halo's requirements are installed, then try again."
+            % exc) from exc
 
     text = _read_text(src)
     out = output_path_for(src, target_ext, out_dir)
@@ -116,8 +122,14 @@ def _to_pdf(src, target_ext, out_dir):
 
 
 def _to_docx(src, target_ext, out_dir):
-    from docx import Document
-    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    try:
+        from docx import Document
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+    except ImportError as exc:
+        raise ConversionError(
+            "python-docx is not installed (%s). Run run_halo.bat "
+            "once so Halo's requirements are installed, then try "
+            "again." % exc) from exc
 
     text = _read_text(src)
     doc = Document()

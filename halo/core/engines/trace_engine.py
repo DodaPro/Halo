@@ -36,12 +36,9 @@ def _trace_vtracer(src, dst):
     vtracer.convert_file(src, dst, config=config)
 
 
-def _find_potrace(app_root):
-    exe = "potrace.exe" if sys.platform == "win32" else "potrace"
-    bundled = os.path.join(app_root, "tools", "potrace", exe)
-    if os.path.isfile(bundled):
-        return bundled
-    return shutil.which("potrace")
+def _find_potrace():
+    from .. import tools
+    return tools.find_potrace()
 
 
 def _trace_potrace(potrace, src, dst):
@@ -66,15 +63,16 @@ def convert(src, target_ext, out_dir=None):
     if not os.path.isfile(src):
         raise ConversionError("File not found: %s" % src)
     dst = output_path_for(src, ".svg", out_dir)
-    here = os.path.dirname(os.path.abspath(__file__))
-    app_root = os.path.abspath(os.path.join(here, "..", "..", ".."))
     try:
         _trace_vtracer(src, dst)
-    except ImportError:
-        potrace = _find_potrace(app_root)
+    except ImportError as exc:
+        potrace = _find_potrace()
         if not potrace:
             raise ConversionError(
-                "No vector tracer available in this Halo build.")
+                "Vector tracer unavailable: the vtracer Python "
+                "package could not be imported (%s) and no potrace "
+                "binary was found. Run run_halo.bat once so the "
+                "requirements are installed, then try again." % exc)
         _trace_potrace(potrace, src, dst)
     except ConversionError:
         raise

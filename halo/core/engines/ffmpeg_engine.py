@@ -46,19 +46,16 @@ _AUDIO_TARGETS = set(_AUDIO_ARGS)
 
 
 def find_ffmpeg():
-    """Bundled binary first (tools/ffmpeg next to the app), PATH second."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    app_root = os.path.abspath(os.path.join(here, "..", "..", ".."))
-    exe = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
-    bundled = os.path.join(app_root, "tools", "ffmpeg", exe)
-    if os.path.isfile(bundled):
-        return bundled
-    found = shutil.which("ffmpeg")
+    """Portable tools/ffmpeg first (any depth), system PATH second."""
+    from .. import tools
+    found = tools.find_ffmpeg()
     if found:
         return found
     raise ConversionError(
-        "FFmpeg was not found. It normally ships inside Halo — "
-        "please reinstall, or add FFmpeg to your PATH.")
+        "FFmpeg not found: no ffmpeg binary in Halo's tools folder "
+        "and none on the system PATH. Run setup.bat in the Halo "
+        "folder once (it downloads FFmpeg into tools\\ffmpeg), "
+        "then try again.")
 
 
 def _probe_duration(ffmpeg, src):

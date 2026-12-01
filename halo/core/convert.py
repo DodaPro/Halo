@@ -54,8 +54,19 @@ def convert_file(src, target_ext, out_dir=None, progress_cb=None,
         from .engines import trace_engine
         return trace_engine.convert(src, target_ext, out_dir=out_dir)
     if engine == "office":
-        from .engines import office_engine
+        from .engines import office_engine, sheets_engine
+        if office_engine.available():
+            return office_engine.convert(src, target_ext, out_dir=out_dir)
+        # No Office suite on this machine: spreadsheet routes still
+        # work through the built-in sheets engine (lower fidelity,
+        # but a real conversion). Other document routes raise the
+        # office engine's clear "no suite found" message.
+        if sheets_engine.can_handle(src_ext, target_ext):
+            return sheets_engine.convert(src, target_ext, out_dir=out_dir)
         return office_engine.convert(src, target_ext, out_dir=out_dir)
+    if engine == "sheets":
+        from .engines import sheets_engine
+        return sheets_engine.convert(src, target_ext, out_dir=out_dir)
     if engine == "text":
         from .engines import text_engine
         return text_engine.convert(src, target_ext, out_dir=out_dir)

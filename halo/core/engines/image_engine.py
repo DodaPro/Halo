@@ -43,9 +43,19 @@ def convert(src, target_ext, out_dir=None, quality=92):
             if target_ext in (".jpg", ".jpeg", ".webp"):
                 save_kwargs["quality"] = quality
             if target_ext == ".ico":
-                save_kwargs["sizes"] = [(s, s) for s in
-                                        (16, 24, 32, 48, 64, 128, 256)
-                                        if s <= max(im.size)]
+                # Windows icons must be SQUARE. Feeding Pillow a
+                # non-square source makes it emit non-square entries
+                # (e.g. 171x256) that the Windows icon loader refuses
+                # to open — so pad to a transparent square first.
+                rgba = im.convert("RGBA")
+                side = max(rgba.size)
+                canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+                canvas.paste(rgba, ((side - rgba.width) // 2,
+                                    (side - rgba.height) // 2), rgba)
+                im = canvas
+                sizes = [(s, s) for s in (16, 24, 32, 48, 64, 128, 256)
+                         if s <= side]
+                save_kwargs["sizes"] = sizes or [(side, side)]
             im.save(dst, format=_PIL_FORMATS[target_ext], **save_kwargs)
     except ConversionError:
         raise

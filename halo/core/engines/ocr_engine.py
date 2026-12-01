@@ -28,24 +28,26 @@ PDF_OCR_DPI = 300
 
 
 def find_tesseract():
-    here = os.path.dirname(os.path.abspath(__file__))
-    app_root = os.path.abspath(os.path.join(here, "..", "..", ".."))
-    exe = "tesseract.exe" if sys.platform == "win32" else "tesseract"
-    bundled = os.path.join(app_root, "tools", "tesseract", exe)
-    if os.path.isfile(bundled):
-        return bundled
-    found = shutil.which("tesseract")
+    """Portable tools/tesseract first (any depth), system PATH second."""
+    from .. import tools
+    found = tools.find_tesseract()
     if found:
         return found
     raise ConversionError(
-        "Tesseract OCR was not found. It normally ships inside Halo — "
-        "please reinstall Halo.")
+        "Tesseract OCR not found: no tesseract binary in Halo's "
+        "tools folder and none on the system PATH. Run setup.bat "
+        "in the Halo folder once (it downloads Tesseract into "
+        "tools\\tesseract), then try again.")
 
 
 def _ocr_image(tesseract, image_path):
+    from .. import tools
+    cmd = [tesseract, image_path, "stdout", "-l", LANGUAGES]
+    tessdata = tools.find_tessdata()
+    if tessdata:
+        cmd += ["--tessdata-dir", tessdata]
     proc = subprocess.run(
-        [tesseract, image_path, "stdout", "-l", LANGUAGES],
-        capture_output=True, text=True, encoding="utf-8",
+        cmd, capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=600)
     if proc.returncode != 0:
         tail = (proc.stderr or "").strip()
