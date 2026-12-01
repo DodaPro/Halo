@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.log
+halo_phase0_log.txt
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+tools/ffmpeg/*.exe
+tools/tesseract/*.exe
