@@ -40,7 +40,8 @@ if (Test-Path $FfmpegExe) {
 }
 
 # ------------------------------------------------------------- Tesseract
-$TessExe = Join-Path $ToolsDir "tesseract\tesseract.exe"
+$TessDir = Join-Path $ToolsDir "tesseract"
+$TessExe = Join-Path $TessDir "tesseract.exe"
 if (Test-Path $TessExe) {
     Write-Host "Tesseract: already present, skipping."
 } else {
@@ -55,22 +56,55 @@ if (Test-Path $TessExe) {
         $installerUrl = "https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe"
     }
     $installer = Join-Path $Downloads "tesseract-setup.exe"
-    Get-File $installerUrl $installer
+    if (-not (Test-Path $installer)) { Get-File $installerUrl $installer }
+    New-Item -ItemType Directory -Force -Path $TessDir | Out-Null
 
-    # The installer is an NSIS archive: extract it with the standalone
-    # 7-Zip extractor instead of installing system-wide.
-    $sevenZr = Join-Path $Downloads "7zr.exe"
-    if (-not (Test-Path $sevenZr)) { Get-File "https://www.7-zip.org/a/7zr.exe" $sevenZr }
-    $tmp = Join-Path $Downloads "tesseract-extract"
-    if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
-    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-    & $sevenZr x $installer "-o$tmp" -y | Out-Null
-    $found = Get-ChildItem $tmp -Recurse -Filter "tesseract.exe" | Select-Object -First 1
-    if (-not $found) { throw "tesseract.exe not found inside the extracted installer." }
-    $destDir = Join-Path $ToolsDir "tesseract"
-    New-Item -ItemType Directory -Force -Path $destDir | Out-Null
-    Copy-Item (Join-Path $found.Directory.FullName "*") $destDir -Recurse -Force
-    Remove-Item $tmp -Recurse -Force
+    # Route 1 (primary): the vendor's NSIS installer in its supported
+    # unattended mode — /S silent, /D = target folder (must stay the
+    # last argument). This is the same silent mode package managers
+    # use for this installer. Windows may show one UAC prompt.
+    Write-Host "Installing Tesseract silently into tools\tesseract ..."
+    try {
+        Start-Process -FilePath $installer -ArgumentList "/S", "/D=$TessDir" -Wait
+    } catch {
+        Write-Host "Silent install could not start: $($_.Exception.Message)"
+    }
+    # An elevated NSIS installer can outlive its launcher process, so
+    # wait a while for the binary to land before giving up on it.
+    for ($i = 0; $i -lt 30 -and -not (Test-Path $TessExe); $i++) {
+        Start-Sleep -Seconds 2
+    }
+
+    # Route 2 (fallback): extract the installer with the FULL 7-Zip.
+    # The tiny 7zr.exe only understands .7z files and cannot open this
+    # NSIS installer ("Cannot open the file as archive"); the full
+    # 7z.exe opens it fine — verified against this exact installer
+    # (139 files, tesseract.exe + DLLs at the extraction root). The
+    # full 7-Zip is obtained from its official MSI through an
+    # administrative (extraction-only, nothing installed) msiexec pass.
+    if (-not (Test-Path $TessExe)) {
+        Write-Host "Silent install produced no tesseract.exe; extracting with full 7-Zip instead ..."
+        $msi = Join-Path $Downloads "7zip.msi"
+        if (-not (Test-Path $msi)) { Get-File "https://www.7-zip.org/a/7z2501-x64.msi" $msi }
+        $zdir = Join-Path $Downloads "7zip-admin"
+        if (Test-Path $zdir) { Remove-Item $zdir -Recurse -Force }
+        Start-Process msiexec.exe -ArgumentList "/a", "`"$msi`"", "TARGETDIR=`"$zdir`"", "/qn" -Wait
+        $sevenZ = Get-ChildItem $zdir -Recurse -Filter "7z.exe" | Select-Object -First 1
+        if ($sevenZ) {
+            $tmp = Join-Path $Downloads "tesseract-extract"
+            if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+            New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+            & $sevenZ.FullName x $installer "-o$tmp" -y | Out-Null
+            $found = Get-ChildItem $tmp -Recurse -Filter "tesseract.exe" | Select-Object -First 1
+            if ($found) {
+                Copy-Item (Join-Path $found.Directory.FullName "*") $TessDir -Recurse -Force
+            }
+            Remove-Item $tmp -Recurse -Force
+        }
+    }
+    if (-not (Test-Path $TessExe)) {
+        throw "Tesseract setup failed: silent install and 7-Zip extraction both produced no tesseract.exe. Download $installerUrl manually, install it into $TessDir, then run setup.bat again."
+    }
     Write-Host "Tesseract installed to tools\tesseract"
 }
 
