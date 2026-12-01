@@ -1,0 +1,35 @@
+Halo — download the program / تنزيل البرنامج
+================================================
+
+The Halo installer is NOT stored in this folder — GitHub does not
+allow files over 100 MB inside a repository, and the installer
+(with FFmpeg, Tesseract OCR and Pandoc bundled inside) is bigger
+than that.
+
+The program lives on GitHub's official download page, Releases:
+
+    https://github.com/DodaPro/Halo/releases
+
+1. Open the link above.
+2. Download  Halo-Setup-<version>.exe  from the latest release.
+3. Run it — no Python, no git, nothing else to install.
+
+Windows may show a SmartScreen warning because the free app is not
+code-signed yet: click "More info" -> "Run anyway".
+
+================================================
+
+برنامج Halo مش محفوظ جوه الفولدر ده — GitHub ما بيسمحش بملفات
+أكبر من 100 ميجا جوه أي repo، وملف تثبيت Halo (جواه FFmpeg
+وTesseract وPandoc) أكبر من كده.
+
+البرنامج موجود في صفحة التحميل الرسمية بتاعة GitHub، Releases:
+
+    https://github.com/DodaPro/Halo/releases
+
+1. افتح اللينك اللي فوق.
+2. نزّل  Halo-Setup-<version>.exe  من أحدث إصدار.
+3. شغّله وبس — مش محتاج Python ولا git ولا أي حاجة تانية.
+
+ويندوز ممكن يطلع تحذير SmartScreen لأن البرنامج المجاني لسه
+مش موقّع رقميًا: دوس "More info" وبعدين "Run anyway".
