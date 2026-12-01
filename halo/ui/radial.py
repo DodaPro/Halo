@@ -19,9 +19,18 @@ Production version of the Phase 0 prototype, wired to the real app:
     happens inside Qt's drag events can make the circle vanish while
     the user is still holding the file.
   * Look (approved reference design): a solid wheel of coloured
-    wedges on a dark plate, thin dark separators, a dark hub showing
-    the source format. On hover a wedge pops out smoothly, grows,
-    lightens and casts a soft shadow while the others dim slightly.
+    wedges meeting at a central hub, thin separators, each format in
+    its own colour. The wheel FOLLOWS THE APP THEME: light theme =
+    warm off-white plate and hub with dark text, dark theme =
+    graphite plate and hub with white text; the segment colours are
+    the same in both. The hub always names the drop target: the
+    hovered format in large type (the Explorer drag ghost covers the
+    segment labels, so the hub is the reliable readout), the source
+    format small above it.
+  * The wheel SCALES with the number of targets: its radius grows so
+    every label keeps enough arc space and labels never overlap, and
+    the window always leaves a margin around the wheel so the hover
+    pop-out is never clipped by the window edge.
 """
 
 import math
@@ -36,19 +45,28 @@ from PySide6.QtWidgets import QWidget
 from ..core import detector, hooks, registry
 from .colors import color_for
 
-OVERLAY_SIZE = 300          # px, square window
-PLATE_R = 148               # dark backing disc (rim + separators)
-OUTER_R = 139               # wedge outer radius
-HUB_R = 54                  # center hub radius
-INNER_R = HUB_R + 3         # wedge inner radius (hub covers the seam)
-GAP_DEG = 0.9               # separator gap, degrees per side
+BASE_OUTER_R = 139          # wheel radius for up to ~12 targets
+MAX_OUTER_R = 300           # cap so the wheel stays usable on screen
+HUB_R = 54                  # center hub radius (62 on very big wheels)
+MIN_LABEL_ARC = 52.0        # px of arc each label needs at mid-radius
+POP_MARGIN = 38             # window margin: pop-out + shadow never clip
 GENERIC_LABELS = ["PDF", "DOCX", "TXT", "?"]
 
-_PLATE = QColor("#191a1e")
-_PLATE_RIM = QColor("#2e2f34")
-_HUB = QColor("#1e1f24")
-_HUB_RIM = QColor("#34353b")
-_LABEL = QColor("#17181c")
+# Per-theme wheel palettes. Segment colours come from colors.py and
+# are identical in both themes; only plate/hub/ink follow the theme.
+THEMES = {
+    "dark": {
+        "plate": QColor("#191a1e"), "plate_rim": QColor("#2e2f34"),
+        "hub": QColor("#1e1f24"), "hub_rim": QColor("#34353b"),
+        "hub_big": QColor("#f5f6f8"), "hub_small": QColor("#9a9ba1"),
+    },
+    "light": {
+        "plate": QColor("#f6f2ea"), "plate_rim": QColor("#d5cdbb"),
+        "hub": QColor("#ffffff"), "hub_rim": QColor("#ddd5c4"),
+        "hub_big": QColor("#26241f"), "hub_small": QColor("#8a8474"),
+    },
+}
+_LABEL = QColor("#17181c")  # segment labels: dark on the bright colours
 
 
 def _point(center, radius, deg):
@@ -99,7 +117,6 @@ class RadialOverlay(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setAcceptDrops(True)
-        self.resize(OVERLAY_SIZE, OVERLAY_SIZE)
         self.on_drop = on_drop          # callable(files, target_ext|None)
         self.on_hide_request = None     # callable() set by the controller
         self.targets = []               # ['.pdf', ...] parallel to labels
@@ -108,6 +125,15 @@ class RadialOverlay(QWidget):
         self.hover_index = -1
         self.drop_completed_at = 0.0
         self.subtext = "Drop on a format"
+        self.theme = THEMES["dark"]
+        # Geometry (recomputed whenever the segment count changes).
+        self.outer_r = BASE_OUTER_R
+        self.plate_r = self.outer_r + 9
+        self.hub_r = HUB_R
+        self.inner_r = self.hub_r + 3
+        self.gap_deg = 0.9
+        self.label_pt = 11.0
+        self._apply_geometry(len(self.labels))
         # Per-segment hover animation, 0.0 (resting) .. 1.0 (fully
         # popped). Advanced by a 60 fps timer while visible; ~140 ms
         # ease-out in and out.
@@ -116,12 +142,47 @@ class RadialOverlay(QWidget):
         self._anim_timer.setInterval(16)
         self._anim_timer.timeout.connect(self._tick_anim)
 
+    # -- geometry ------------------------------------------------------------
+    def _apply_geometry(self, n):
+        """Size the wheel for n segments: grow the radius until every
+        label has MIN_LABEL_ARC of arc at mid-radius (labels never
+        overlap, even with ~24 video/audio targets), and size the
+        window with POP_MARGIN around the plate so the hover pop-out
+        (slide + growth + shadow) is never clipped."""
+        inner = HUB_R + 3
+        needed_mid = n * MIN_LABEL_ARC / (2 * math.pi)
+        outer = int(math.ceil(2 * needed_mid - inner))
+        self.outer_r = max(BASE_OUTER_R, min(MAX_OUTER_R, outer))
+        self.hub_r = HUB_R + (8 if self.outer_r > 200 else 0)
+        self.inner_r = self.hub_r + 3
+        self.plate_r = self.outer_r + 9
+        self.gap_deg = 0.9 if n <= 14 else (0.6 if n <= 20 else 0.5)
+        self.label_pt = 11.0 if n <= 14 else (10.5 if n <= 20 else 10.0)
+        size = int(2 * (self.plate_r + POP_MARGIN))
+        if size != self.width():
+            center = self.frameGeometry().center()
+            self.resize(size, size)
+            self.move(center.x() - size // 2, center.y() - size // 2)
+
+    def set_theme(self, theme_name):
+        self.theme = THEMES.get(theme_name, THEMES["light"])
+        self.update()
+
+    def set_targets(self, targets, source_ext):
+        self.targets = list(targets)
+        self.labels = [t.upper().lstrip(".") for t in self.targets]
+        self.source_ext = source_ext
+        self._anim = [0.0] * len(self.labels)
+        self._apply_geometry(len(self.labels))
+        self.update()
+
     def reset(self):
         self.targets = []
         self.labels = list(GENERIC_LABELS)
         self.source_ext = None
         self.hover_index = -1
         self._anim = [0.0] * len(self.labels)
+        self._apply_geometry(len(self.labels))
         self.update()
 
     # -- hover animation -----------------------------------------------------
@@ -149,9 +210,9 @@ class RadialOverlay(QWidget):
 
     # -- segment geometry --------------------------------------------------
     def _segment_at(self, pos):
-        c = QPointF(OVERLAY_SIZE / 2, OVERLAY_SIZE / 2)
+        c = QPointF(self.width() / 2, self.height() / 2)
         d = math.hypot(pos.x() - c.x(), pos.y() - c.y())
-        if d < HUB_R or d > OUTER_R + 14 or not self.labels:
+        if d < self.hub_r or d > self.outer_r + 10 or not self.labels:
             return -1
         ang = (math.degrees(math.atan2(-(pos.y() - c.y()),
                                        pos.x() - c.x())) + 360) % 360
@@ -162,15 +223,16 @@ class RadialOverlay(QWidget):
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
-        c = QPointF(OVERLAY_SIZE / 2, OVERLAY_SIZE / 2)
-        # soft shadow + dark plate (rim and separators show through
-        # the gaps between wedges)
+        th = self.theme
+        c = QPointF(self.width() / 2, self.height() / 2)
+        # soft shadow + plate (rim and separators show through the
+        # gaps between wedges)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(0, 0, 0, 55))
-        p.drawEllipse(c + QPointF(0, 4), PLATE_R, PLATE_R)
-        p.setBrush(_PLATE)
-        p.setPen(QPen(_PLATE_RIM, 1))
-        p.drawEllipse(c, PLATE_R, PLATE_R)
+        p.drawEllipse(c + QPointF(0, 4), self.plate_r, self.plate_r)
+        p.setBrush(th["plate"])
+        p.setPen(QPen(th["plate_rim"], 1))
+        p.drawEllipse(c, self.plate_r, self.plate_r)
 
         n = len(self.labels)
         hover_v = self._anim[self.hover_index] \
@@ -179,14 +241,14 @@ class RadialOverlay(QWidget):
             step = 360.0 / n
             for i, label in enumerate(self.labels):
                 mid = 90 - step * i
-                a0 = mid - step / 2 + GAP_DEG
-                a1 = mid + step / 2 - GAP_DEG
+                a0 = mid - step / 2 + self.gap_deg
+                a1 = mid + step / 2 - self.gap_deg
                 v = self._anim[i] if i < len(self._anim) else 0.0
                 base = color_for(self.targets[i]) if self.targets \
                     else color_for("." + label.lower())
                 oc = c + _point(QPointF(0, 0), v * 15, mid)
-                r_out = OUTER_R + v * 8
-                path = _wedge_path(oc, INNER_R, r_out, a0, a1)
+                r_out = self.outer_r + v * 8
+                path = _wedge_path(oc, self.inner_r, r_out, a0, a1)
                 if v > 0.02:
                     # soft shadow under the popped wedge
                     for dy, alpha in ((9, 36), (5, 62)):
@@ -201,20 +263,23 @@ class RadialOverlay(QWidget):
                 # use the 2-arg form with the stop remapped instead.
                 grad = QRadialGradient(oc, r_out)
                 grad.setColorAt(0.0, base.lighter(100 + int(14 * v)))
-                grad.setColorAt(INNER_R / r_out,
+                grad.setColorAt(self.inner_r / r_out,
                                 base.lighter(100 + int(14 * v)))
                 grad.setColorAt(1.0, base.lighter(104 + int(22 * v)))
                 p.setPen(Qt.NoPen)
                 p.setBrush(grad)
                 p.drawPath(path)
                 if hover_v > 0.02 and i != self.hover_index:
-                    # the rest of the wheel dims while one wedge pops
-                    p.setBrush(QColor(8, 8, 10, int(38 * hover_v)))
+                    # the rest of the wheel fades toward the plate
+                    # while one wedge pops
+                    fade = QColor(th["plate"])
+                    fade.setAlpha(int(70 * hover_v))
+                    p.setBrush(fade)
                     p.drawPath(path)
                 if v > 0.02:
                     # thin white line on the wedge's inner edge
                     edge = QPainterPath()
-                    pts = _arc_points(oc, INNER_R + 1, a0, a1,
+                    pts = _arc_points(oc, self.inner_r + 1, a0, a1,
                                       step_deg=4.0)
                     edge.moveTo(pts[0])
                     for pt in pts[1:]:
@@ -223,26 +288,43 @@ class RadialOverlay(QWidget):
                     p.setBrush(Qt.NoBrush)
                     p.drawPath(edge)
                 font = QFont("Segoe UI", 11, QFont.Bold)
-                font.setPointSizeF(11 + 2.4 * v)
+                font.setPointSizeF(self.label_pt + 2.2 * v)
                 p.setFont(font)
-                lp = oc + _point(QPointF(0, 0), (INNER_R + r_out) / 2, mid)
+                lp = oc + _point(QPointF(0, 0),
+                                 (self.inner_r + r_out) / 2, mid)
                 p.setPen(_LABEL)
-                p.drawText(QRectF(lp.x() - 42, lp.y() - 13, 84, 26),
+                p.drawText(QRectF(lp.x() - 60, lp.y() - 13, 120, 26),
                            Qt.AlignCenter, label)
 
-        # hub — dark in both themes, per the reference design
-        p.setPen(QPen(_HUB_RIM, 1))
-        p.setBrush(_HUB)
-        p.drawEllipse(c, HUB_R, HUB_R)
-        center = (self.source_ext.upper().lstrip(".")
-                  if self.source_ext else "HALO")
-        p.setPen(QColor("#f5f6f8"))
-        p.setFont(QFont("Segoe UI", 16, QFont.Bold))
-        p.drawText(QRectF(c.x() - HUB_R, c.y() - 24, HUB_R * 2, 28),
-                   Qt.AlignCenter, center)
+        # Hub — the reliable readout. The Explorer drag ghost follows
+        # the cursor and covers segment labels, so the hub names the
+        # current drop target in large type: small source on top, the
+        # HOVERED format big in the middle (the source itself when
+        # nothing is hovered), the instruction underneath.
+        p.setPen(QPen(th["hub_rim"], 1))
+        p.setBrush(th["hub"])
+        p.drawEllipse(c, self.hub_r, self.hub_r)
+        hovering = 0 <= self.hover_index < len(self.labels)
+        source = (self.source_ext.upper().lstrip(".")
+                  if self.source_ext else None)
+        big = self.labels[self.hover_index] if hovering \
+            else (source or "HALO")
+        if hovering and source:
+            p.setPen(th["hub_small"])
+            p.setFont(QFont("Segoe UI", 10, QFont.Bold))
+            p.drawText(QRectF(c.x() - self.hub_r, c.y() - self.hub_r + 8,
+                              self.hub_r * 2, 18),
+                       Qt.AlignCenter, source)
+        p.setPen(th["hub_big"])
+        big_font = QFont("Segoe UI", 17, QFont.Bold)
+        p.setFont(big_font)
+        p.drawText(QRectF(c.x() - self.hub_r, c.y() - 15,
+                          self.hub_r * 2, 32),
+                   Qt.AlignCenter, big)
         p.setFont(QFont("Segoe UI", 9))
-        p.setPen(QColor("#9a9ba1"))
-        p.drawText(QRectF(c.x() - HUB_R, c.y() + 4, HUB_R * 2, 18),
+        p.setPen(th["hub_small"])
+        p.drawText(QRectF(c.x() - self.hub_r, c.y() + 16,
+                          self.hub_r * 2, 18),
                    Qt.AlignCenter, self.subtext)
 
     # -- drag & drop (the OLE drop target) -----------------------------------
@@ -251,12 +333,8 @@ class RadialOverlay(QWidget):
         urls = [u.toLocalFile() for u in md.urls() if u.isLocalFile()]
         if urls:
             ext = detector.detect(urls[0])
-            self.source_ext = ext
             pairs = registry.targets_for(ext) if ext else []
-            self.targets = [t for t, _e in pairs]
-            self.labels = [t.upper().lstrip(".") for t in self.targets]
-            self._anim = [0.0] * len(self.labels)
-            self.update()
+            self.set_targets([t for t, _e in pairs], ext)
         if md.hasUrls():
             # Force COPY — never LINK (ALT) or MOVE (SHIFT).
             event.setDropAction(Qt.CopyAction)
@@ -360,11 +438,13 @@ class RadialController(QObject):
     def _show(self):
         state = hooks.STATE
         self.overlay.reset()
+        self.overlay.set_theme(self.settings.get("theme"))
         self.overlay.subtext = (
             "أفلت على صيغة" if self.settings.get("language") == "ar"
             else "Drop on a format")
-        self.overlay.move(state.cursor_x - OVERLAY_SIZE // 2,
-                          state.cursor_y - OVERLAY_SIZE // 2)
+        size = self.overlay.width()
+        self.overlay.move(state.cursor_x - size // 2,
+                          state.cursor_y - size // 2)
         self.overlay.show()
         self.visible = True
 
