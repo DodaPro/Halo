@@ -46,6 +46,19 @@ _VIDEO_ARGS = {
               "-c:a", "libopus", "-b:a", "128k"],
     ".avi":  ["-c:v", "mpeg4", "-q:v", "3", "-c:a", "libmp3lame",
               "-b:a", "160k"],
+    ".wmv":  ["-c:v", "wmv2", "-q:v", "3", "-c:a", "wmav2",
+              "-b:a", "160k"],
+    ".flv":  ["-c:v", "flv", "-q:v", "3", "-c:a", "libmp3lame",
+              "-b:a", "160k"],
+    ".mpg":  ["-c:v", "mpeg2video", "-q:v", "3", "-c:a", "mp2",
+              "-b:a", "192k"],
+    ".m4v":  ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+              "-c:a", "aac", "-b:a", "160k"],
+    ".3gp":  ["-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
+              "-profile:v", "baseline", "-level", "3.0",
+              "-c:a", "aac", "-b:a", "96k"],
+    ".ts":   ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+              "-c:a", "aac", "-b:a", "160k", "-f", "mpegts"],
 }
 _AUDIO_ARGS = {
     ".mp3":  ["-c:a", "libmp3lame", "-b:a", "192k"],
@@ -53,8 +66,20 @@ _AUDIO_ARGS = {
     ".flac": ["-c:a", "flac"],
     ".ogg":  ["-c:a", "libvorbis", "-b:a", "160k"],
     ".m4a":  ["-c:a", "aac", "-b:a", "192k"],
+    ".aac":  ["-c:a", "aac", "-b:a", "192k"],
+    ".opus": ["-c:a", "libopus", "-b:a", "128k"],
+    ".wma":  ["-c:a", "wmav2", "-b:a", "160k"],
+    ".aiff": ["-c:a", "pcm_s16be"],
+    # AMR-NB is 8 kHz mono by definition — FFmpeg's encoder refuses
+    # anything else, so resample as part of the route.
+    ".amr":  ["-c:a", "libopencore_amrnb", "-ar", "8000", "-ac", "1",
+              "-b:a", "12.2k"],
 }
 _AUDIO_TARGETS = set(_AUDIO_ARGS)
+
+# Subtitle files convert stream-only: pick the codec matching the
+# target container (text is re-wrapped, timing preserved).
+_SUBTITLE_CODECS = {".srt": "subrip", ".vtt": "webvtt", ".ass": "ass"}
 
 _GIF_FPS = 15
 _GIF_WIDTH = 480
@@ -74,16 +99,30 @@ def find_ffmpeg():
         "then try again.")
 
 
-def _probe_duration(ffmpeg, src):
-    """Duration in seconds via FFmpeg's own banner (no ffprobe needed,
-    so a single bundled binary is enough)."""
+def _probe_media(ffmpeg, src):
+    """One banner probe (no ffprobe needed, so a single bundled
+    binary is enough) returning (duration_seconds, sample_rate)."""
     proc = subprocess.run([ffmpeg, "-i", src], capture_output=True,
                           text=True, encoding="utf-8", errors="replace")
-    m = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", proc.stderr or "")
-    if not m:
-        return None
-    h, mnt, s = int(m.group(1)), int(m.group(2)), float(m.group(3))
-    return h * 3600 + mnt * 60 + s
+    text = proc.stderr or ""
+    duration = None
+    m = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", text)
+    if m:
+        duration = (int(m.group(1)) * 3600 + int(m.group(2)) * 60
+                    + float(m.group(3)))
+    rate = None
+    m = re.search(r"Audio:.*?(\d+)\s*Hz", text)
+    if m:
+        rate = int(m.group(1))
+    return duration, rate
+
+
+def _probe_duration(ffmpeg, src):
+    return _probe_media(ffmpeg, src)[0]
+
+
+def _probe_sample_rate(ffmpeg, src):
+    return _probe_media(ffmpeg, src)[1]
 
 
 def _stderr_tail(err_file, lines=1):
@@ -166,6 +205,24 @@ def convert(src, target_ext, out_dir=None, progress_cb=None,
         raise ConversionError("File not found: %s" % src)
     ffmpeg = find_ffmpeg()
     dst = output_path_for(src, target_ext, out_dir)
+
+    if target_ext in _SUBTITLE_CODECS:
+        from .. import detector
+        if detector.detect(src) in _SUBTITLE_CODECS:
+            rc, tail = _run(ffmpeg,
+                            ["-i", src, "-c:s",
+                             _SUBTITLE_CODECS[target_ext], dst],
+                            None, progress_cb, should_cancel)
+            if rc != 0 or not os.path.isfile(dst) \
+                    or os.path.getsize(dst) == 0:
+                _remove_quietly(dst)
+                raise ConversionError(
+                    "FFmpeg could not convert this subtitle file.%s"
+                    % (" (%s)" % tail if tail else ""))
+            if progress_cb:
+                progress_cb(100)
+            return dst
+
     duration = _probe_duration(ffmpeg, src)
     progress_args = ["-progress", "pipe:1", "-nostats"]
 
@@ -175,9 +232,16 @@ def convert(src, target_ext, out_dir=None, progress_cb=None,
                                     progress_args, progress_cb,
                                     should_cancel)
         elif target_ext in _AUDIO_TARGETS:
+            args = list(_AUDIO_ARGS[target_ext])
+            if target_ext == ".ogg":
+                # libvorbis refuses sample rates below ~11 kHz
+                # (an AMR file is 8 kHz) — resample those up.
+                rate = _probe_sample_rate(ffmpeg, src)
+                if rate and rate < 11025:
+                    args += ["-ar", "44100"]
             rc, tail = _run(ffmpeg,
                             ["-i", src] + progress_args + ["-vn"]
-                            + _AUDIO_ARGS[target_ext] + [dst],
+                            + args + [dst],
                             duration, progress_cb, should_cancel)
         elif target_ext in _VIDEO_ARGS:
             rc, tail = _run(ffmpeg,

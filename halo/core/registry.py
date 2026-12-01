@@ -14,16 +14,66 @@ two can never disagree.
 Engine keys:
     image   Pillow-based raster conversions (+ save-as-PDF)
     trace   raster -> SVG vector (vtracer for colour, potrace for line art)
-    ffmpeg  video / audio re-encoding
+    ffmpeg  video / audio / subtitle re-encoding
     pdf     PyMuPDF / pdf2docx / pdfplumber / python-pptx document work
     ocr     Tesseract OCR -> text
     office  MS Office (COM) or LibreOffice (soffice), detection-based
     text    built-in plain-text work (PyMuPDF / python-docx)
     sheets  built-in spreadsheet work (openpyxl / odfpy) — the
             no-Office fallback for spreadsheet routes
+    docs    Pandoc document conversion (md/rtf/html/epub/tex family)
+    font    fontTools font conversion (ttf/otf/woff/woff2)
 """
 
-# target: (target_extension, engine_key)
+# ---------------------------------------------------------------------------
+# Format families — full matrices inside each family
+# ---------------------------------------------------------------------------
+_IMAGE_FORMATS = [".png", ".jpg", ".webp", ".bmp", ".tif", ".gif",
+                  ".ico", ".heic", ".heif", ".avif"]
+_VIDEO_FORMATS = [".mp4", ".mkv", ".webm", ".mov", ".avi", ".wmv",
+                  ".flv", ".mpg", ".m4v", ".3gp", ".ts"]
+_AUDIO_FORMATS = [".mp3", ".wav", ".flac", ".ogg", ".m4a", ".aac",
+                  ".opus", ".wma", ".aiff", ".amr"]
+_SUBTITLE_FORMATS = [".srt", ".vtt", ".ass"]
+_FONT_FORMATS = [".ttf", ".otf", ".woff", ".woff2"]
+# Pandoc document family (PDF target is rendered via HTML + PyMuPDF)
+_DOC_FORMATS = [".md", ".rtf", ".html", ".epub", ".tex", ".odt",
+                ".docx", ".txt"]
+
+
+def _image_targets(src):
+    out = [(t, "image") for t in _IMAGE_FORMATS if t != src]
+    out.append((".pdf", "image"))
+    out.append((".svg", "trace"))
+    if src in (".png", ".jpg"):
+        out.append((".txt", "ocr"))
+    return out
+
+
+def _video_targets(src):
+    out = [(t, "ffmpeg") for t in _VIDEO_FORMATS if t != src]
+    out.append((".gif", "ffmpeg"))
+    out += [(t, "ffmpeg") for t in _AUDIO_FORMATS]   # audio extraction
+    return out
+
+
+def _audio_targets(src):
+    return [(t, "ffmpeg") for t in _AUDIO_FORMATS if t != src]
+
+
+def _subtitle_targets(src):
+    return [(t, "ffmpeg") for t in _SUBTITLE_FORMATS if t != src]
+
+
+def _font_targets(src):
+    return [(t, "font") for t in _FONT_FORMATS if t != src]
+
+
+def _doc_targets(src):
+    return [(t, "docs") for t in _DOC_FORMATS if t != src] + \
+           [(".pdf", "docs")]
+
+
 REGISTRY = {
     # ---------------- PDF ----------------
     ".pdf": {
@@ -37,139 +87,15 @@ REGISTRY = {
             (".jpg",  "pdf"),      # PyMuPDF page rendering
         ],
     },
-    # ---------------- Images ----------------
-    ".png": {
-        "category": "image",
-        "targets": [
-            (".jpg", "image"), (".webp", "image"), (".bmp", "image"),
-            (".tif", "image"), (".ico", "image"), (".pdf", "image"),
-            (".svg", "trace"), (".txt", "ocr"),
-        ],
-    },
-    ".jpg": {
-        "category": "image",
-        "targets": [
-            (".png", "image"), (".webp", "image"), (".bmp", "image"),
-            (".tif", "image"), (".ico", "image"), (".pdf", "image"),
-            (".svg", "trace"), (".txt", "ocr"),
-        ],
-    },
-    ".jpeg": {
-        "category": "image",
-        "targets": [
-            (".png", "image"), (".webp", "image"), (".bmp", "image"),
-            (".pdf", "image"), (".svg", "trace"), (".txt", "ocr"),
-        ],
-    },
-    ".webp": {
-        "category": "image",
-        "targets": [
-            (".png", "image"), (".jpg", "image"), (".bmp", "image"),
-            (".pdf", "image"), (".svg", "trace"),
-        ],
-    },
-    ".bmp": {
-        "category": "image",
-        "targets": [
-            (".png", "image"), (".jpg", "image"), (".webp", "image"),
-            (".pdf", "image"), (".svg", "trace"),
-        ],
-    },
-    ".tif": {
-        "category": "image",
-        "targets": [
-            (".png", "image"), (".jpg", "image"), (".pdf", "image"),
-        ],
-    },
-    ".tiff": {
-        "category": "image",
-        "targets": [
-            (".png", "image"), (".jpg", "image"), (".pdf", "image"),
-        ],
-    },
-    ".svg": {
-        "category": "image",
-        "targets": [
-            (".png", "image"), (".jpg", "image"), (".pdf", "image"),
-        ],
-    },
-    # ---------------- Video ----------------
-    ".mp4": {
-        "category": "video",
-        "targets": [
-            (".mkv", "ffmpeg"), (".webm", "ffmpeg"), (".mov", "ffmpeg"),
-            (".avi", "ffmpeg"), (".gif", "ffmpeg"),
-            (".mp3", "ffmpeg"), (".wav", "ffmpeg"),   # audio extraction
-        ],
-    },
-    ".mkv": {
-        "category": "video",
-        "targets": [
-            (".mp4", "ffmpeg"), (".webm", "ffmpeg"), (".mov", "ffmpeg"),
-            (".gif", "ffmpeg"), (".mp3", "ffmpeg"), (".wav", "ffmpeg"),
-        ],
-    },
-    ".webm": {
-        "category": "video",
-        "targets": [
-            (".mp4", "ffmpeg"), (".mkv", "ffmpeg"), (".gif", "ffmpeg"),
-            (".mp3", "ffmpeg"),
-        ],
-    },
-    ".mov": {
-        "category": "video",
-        "targets": [
-            (".mp4", "ffmpeg"), (".mkv", "ffmpeg"), (".webm", "ffmpeg"),
-            (".gif", "ffmpeg"), (".mp3", "ffmpeg"),
-        ],
-    },
-    ".avi": {
-        "category": "video",
-        "targets": [
-            (".mp4", "ffmpeg"), (".mkv", "ffmpeg"), (".gif", "ffmpeg"),
-            (".mp3", "ffmpeg"),
-        ],
-    },
-    # ---------------- Audio ----------------
-    ".mp3": {
-        "category": "audio",
-        "targets": [
-            (".wav", "ffmpeg"), (".flac", "ffmpeg"),
-            (".ogg", "ffmpeg"), (".m4a", "ffmpeg"),
-        ],
-    },
-    ".wav": {
-        "category": "audio",
-        "targets": [
-            (".mp3", "ffmpeg"), (".flac", "ffmpeg"),
-            (".ogg", "ffmpeg"), (".m4a", "ffmpeg"),
-        ],
-    },
-    ".flac": {
-        "category": "audio",
-        "targets": [
-            (".mp3", "ffmpeg"), (".wav", "ffmpeg"),
-            (".ogg", "ffmpeg"), (".m4a", "ffmpeg"),
-        ],
-    },
-    ".ogg": {
-        "category": "audio",
-        "targets": [
-            (".mp3", "ffmpeg"), (".wav", "ffmpeg"), (".flac", "ffmpeg"),
-        ],
-    },
-    ".m4a": {
-        "category": "audio",
-        "targets": [
-            (".mp3", "ffmpeg"), (".wav", "ffmpeg"), (".flac", "ffmpeg"),
-        ],
-    },
     # ---------------- Office documents ----------------
     ".docx": {
         "category": "office",
         "targets": [
             (".pdf", "office"), (".txt", "office"), (".html", "office"),
             (".odt", "office"),
+            # Pandoc family routes (no Office suite needed)
+            (".md", "docs"), (".epub", "docs"), (".rtf", "docs"),
+            (".tex", "docs"),
         ],
     },
     ".xlsx": {
@@ -188,6 +114,8 @@ REGISTRY = {
         "category": "office",
         "targets": [
             (".docx", "office"), (".pdf", "office"), (".txt", "office"),
+            (".md", "docs"), (".epub", "docs"), (".rtf", "docs"),
+            (".tex", "docs"), (".html", "docs"),
         ],
     },
     ".csv": {
@@ -201,9 +129,42 @@ REGISTRY = {
         "category": "document",
         "targets": [
             (".pdf", "text"), (".docx", "text"), (".html", "text"),
+            (".md", "docs"), (".odt", "docs"), (".epub", "docs"),
+            (".rtf", "docs"), (".tex", "docs"),
         ],
     },
 }
+
+# Family rows (generated — one line per family, full matrix inside)
+for _ext in _IMAGE_FORMATS:
+    REGISTRY[_ext] = {"category": "image", "targets": _image_targets(_ext)}
+for _ext in _VIDEO_FORMATS:
+    REGISTRY[_ext] = {"category": "video", "targets": _video_targets(_ext)}
+for _ext in _AUDIO_FORMATS:
+    REGISTRY[_ext] = {"category": "audio", "targets": _audio_targets(_ext)}
+for _ext in _SUBTITLE_FORMATS:
+    REGISTRY[_ext] = {"category": "subtitle",
+                      "targets": _subtitle_targets(_ext)}
+for _ext in _FONT_FORMATS:
+    REGISTRY[_ext] = {"category": "font", "targets": _font_targets(_ext)}
+for _ext in (".md", ".rtf", ".html", ".epub", ".tex"):
+    REGISTRY[_ext] = {"category": "document", "targets": _doc_targets(_ext)}
+
+REGISTRY[".svg"] = {
+    "category": "image",
+    "targets": [
+        (".png", "image"), (".jpg", "image"), (".pdf", "image"),
+        (".webp", "image"), (".bmp", "image"),
+    ],
+}
+
+# Alias rows (.jpeg == .jpg, .tiff == .tif, .htm == .html,
+# .markdown == .md) — same conversions, own extension kept as source.
+for _alias, _of in ((".jpeg", ".jpg"), (".tiff", ".tif"),
+                    (".htm", ".html"), (".markdown", ".md")):
+    _src = REGISTRY[_of]
+    REGISTRY[_alias] = {"category": _src["category"],
+                        "targets": list(_src["targets"])}
 
 
 def targets_for(ext):

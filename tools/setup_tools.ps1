@@ -120,7 +120,34 @@ foreach ($lang in @("ara", "eng")) {
     }
 }
 
+# ------------------------------------------------------------- Pandoc
+$PandocDir = Join-Path $ToolsDir "pandoc"
+$PandocExe = Join-Path $PandocDir "pandoc.exe"
+if (Test-Path $PandocExe) {
+    Write-Host "Pandoc: already present, skipping."
+} else {
+    $pandocVer = $null
+    try {
+        $rel = Invoke-RestMethod "https://api.github.com/repos/jgm/pandoc/releases/latest" -Headers @{ "User-Agent" = "Halo-Setup" }
+        $pandocVer = $rel.tag_name
+    } catch { $pandocVer = $null }
+    if (-not $pandocVer) { $pandocVer = "3.8.3" }
+    $zipUrl = "https://github.com/jgm/pandoc/releases/download/$pandocVer/pandoc-$pandocVer-windows-x86_64.zip"
+    $zipPath = Join-Path $DlDir "pandoc.zip"
+    Get-File $zipUrl $zipPath
+    $tmp = Join-Path $DlDir "pandoc-x"
+    if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+    Expand-Archive -Path $zipPath -DestinationPath $tmp -Force
+    New-Item -ItemType Directory -Force -Path $PandocDir | Out-Null
+    $found = Get-ChildItem $tmp -Recurse -Filter "pandoc.exe" | Select-Object -First 1
+    if (-not $found) { throw "Pandoc download did not contain pandoc.exe." }
+    Copy-Item $found.FullName $PandocExe -Force
+    Remove-Item $tmp -Recurse -Force
+    Write-Host "Pandoc installed to tools\pandoc"
+}
+
 Write-Host ""
 Write-Host "Halo tools are ready:"
 if (Test-Path $FfmpegExe) { & $FfmpegExe -version | Select-Object -First 1 }
 if (Test-Path $TessExe)   { & $TessExe --version | Select-Object -First 1 }
+if (Test-Path $PandocExe) { & $PandocExe --version | Select-Object -First 1 }

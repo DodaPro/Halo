@@ -31,6 +31,9 @@ import subprocess
 import tempfile
 
 from .base import ConversionError, output_path_for
+from .image_engine import ensure_plugins
+
+ensure_plugins()
 
 _QUALITIES = {
     "fast":     dict(cap=800,  color_precision=6, layer_difference=16,

@@ -27,6 +27,11 @@ def app_root():
     override = os.environ.get("HALO_APP_ROOT")
     if override:
         return os.path.abspath(override)
+    if getattr(sys, "frozen", False):
+        # PyInstaller build: tools/ sits next to Halo.exe (the Inno
+        # installer places it there), NOT inside the _internal folder
+        # where this module's __file__ points.
+        return os.path.dirname(os.path.abspath(sys.executable))
     here = os.path.dirname(os.path.abspath(__file__))
     return os.path.abspath(os.path.join(here, "..", ".."))
 
@@ -60,6 +65,10 @@ def find_tesseract():
 
 def find_potrace():
     return find_binary("potrace", "potrace")
+
+
+def find_pandoc():
+    return find_binary("pandoc", "pandoc")
 
 
 def find_tessdata():

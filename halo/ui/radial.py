@@ -29,7 +29,10 @@ from ..core import detector, hooks, registry
 
 OVERLAY_SIZE = 300          # px, square window
 INNER_R = 46                # center circle radius
-OUTER_R = 148               # ring outer radius
+# Ring radius leaves headroom inside the window for the hover
+# pop-out (13 px slide + 10 px growth + soft glow) — at 148 the
+# popped segment was clipped by the window edge.
+OUTER_R = 126               # ring outer radius
 GENERIC_LABELS = ["PDF", "DOCX", "TXT", "?"]
 
 
@@ -50,13 +53,46 @@ class RadialOverlay(QWidget):
         self.source_ext = None
         self.hover_index = -1
         self.drop_completed_at = 0.0
+        # Per-segment hover animation, 0.0 (resting) .. 1.0 (fully
+        # popped out). Advanced by a 60 fps timer while visible; the
+        # hovered segment slides outward along its bisector, grows,
+        # and brightens into a glow — the resting segments stay put.
+        self._anim = [0.0] * len(self.labels)
+        self._anim_timer = QTimer(self)
+        self._anim_timer.setInterval(16)
+        self._anim_timer.timeout.connect(self._tick_anim)
 
     def reset(self):
         self.targets = []
         self.labels = list(GENERIC_LABELS)
         self.source_ext = None
         self.hover_index = -1
+        self._anim = [0.0] * len(self.labels)
         self.update()
+
+    # -- hover animation -----------------------------------------------------
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._anim_timer.start()
+
+    def hideEvent(self, event):
+        self._anim_timer.stop()
+        super().hideEvent(event)
+
+    def _tick_anim(self):
+        moved = False
+        for i in range(len(self._anim)):
+            target = 1.0 if i == self.hover_index else 0.0
+            diff = target - self._anim[i]
+            if abs(diff) > 0.01:
+                # exponential approach = smooth ease-out, no overshoot
+                self._anim[i] += diff * 0.32
+                moved = True
+            elif self._anim[i] != target:
+                self._anim[i] = target
+                moved = True
+        if moved:
+            self.update()
 
     # -- segment geometry --------------------------------------------------
     def _segment_at(self, pos):
@@ -80,20 +116,37 @@ class RadialOverlay(QWidget):
             p.setFont(QFont("Segoe UI", 11, QFont.Bold))
             for i, label in enumerate(self.labels):
                 start = 90 - step * i - step / 2
+                mid = math.radians(start + step / 2)
+                v = self._anim[i] if i < len(self._anim) else 0.0
+                # pop-out: the hovered segment slides along its own
+                # bisector and grows while its glow fades in
+                off = QPointF(math.cos(mid), -math.sin(mid)) * (v * 13)
+                oc = c + off
+                outer = OUTER_R + v * 10
                 path = QPainterPath()
-                path.moveTo(c)
-                path.arcTo(QRectF(c.x() - OUTER_R, c.y() - OUTER_R,
-                                  OUTER_R * 2, OUTER_R * 2), start, step)
+                path.moveTo(oc)
+                path.arcTo(QRectF(oc.x() - outer, oc.y() - outer,
+                                  outer * 2, outer * 2), start, step)
                 path.closeSubpath()
-                fill = (QColor(66, 217, 245, 235) if i == self.hover_index
-                        else QColor(16, 32, 48, 225))
+                if v > 0.02:
+                    glow = QPainterPath()
+                    glow.moveTo(oc)
+                    glow.arcTo(QRectF(oc.x() - outer - 7,
+                                      oc.y() - outer - 7,
+                                      (outer + 7) * 2, (outer + 7) * 2),
+                               start, step)
+                    glow.closeSubpath()
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(QColor(66, 217, 245, int(95 * v)))
+                    p.drawPath(glow)
+                fill = QColor(16 + int(50 * v), 32 + int(185 * v),
+                              48 + int(197 * v), 225 + int(10 * v))
                 p.setPen(QPen(QColor(66, 217, 245, 160), 1.5))
                 p.setBrush(fill)
                 p.drawPath(path)
-                mid = math.radians(start + step / 2)
-                tx = c.x() + (INNER_R + OUTER_R) / 2 * math.cos(mid)
-                ty = c.y() - (INNER_R + OUTER_R) / 2 * math.sin(mid)
-                p.setPen(QColor(10, 20, 30) if i == self.hover_index
+                tx = oc.x() + (INNER_R + outer) / 2 * math.cos(mid)
+                ty = oc.y() - (INNER_R + outer) / 2 * math.sin(mid)
+                p.setPen(QColor(10, 20, 30) if v > 0.5
                          else QColor(235, 248, 250))
                 p.drawText(QRectF(tx - 40, ty - 12, 80, 24),
                            Qt.AlignCenter, label)
@@ -122,6 +175,7 @@ class RadialOverlay(QWidget):
             pairs = registry.targets_for(ext) if ext else []
             self.targets = [t for t, _e in pairs]
             self.labels = [t.upper().lstrip(".") for t in self.targets]
+            self._anim = [0.0] * len(self.labels)
             self.update()
         if md.hasUrls():
             # Force COPY — never LINK (ALT) or MOVE (SHIFT).

@@ -8,8 +8,12 @@ REM PATH, run the one-time downloader automatically.
 if exist tools\ffmpeg\ffmpeg.exe goto tools_ok
 where ffmpeg >nul 2>nul
 if errorlevel 1 goto need_setup
-if exist tools\tesseract\tesseract.exe goto tools_ok
+if exist tools\tesseract\tesseract.exe goto tess_ok
 where tesseract >nul 2>nul
+if errorlevel 1 goto need_setup
+:tess_ok
+if exist tools\pandoc\pandoc.exe goto tools_ok
+where pandoc >nul 2>nul
 if errorlevel 1 goto need_setup
 goto tools_ok
 :need_setup

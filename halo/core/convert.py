@@ -72,4 +72,11 @@ def convert_file(src, target_ext, out_dir=None, progress_cb=None,
     if engine == "text":
         from .engines import text_engine
         return text_engine.convert(src, target_ext, out_dir=out_dir)
+    if engine == "docs":
+        from .engines import docs_engine
+        return docs_engine.convert(src, target_ext, out_dir=out_dir,
+                                   should_cancel=should_cancel)
+    if engine == "font":
+        from .engines import font_engine
+        return font_engine.convert(src, target_ext, out_dir=out_dir)
     raise ConversionError("No engine named '%s'." % engine)
