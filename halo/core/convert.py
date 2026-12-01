@@ -20,7 +20,7 @@ from .engines.base import ConversionError
 
 
 def convert_file(src, target_ext, out_dir=None, progress_cb=None,
-                 should_cancel=None):
+                 should_cancel=None, options=None):
     if not os.path.isfile(src):
         raise ConversionError("File not found: %s" % src)
     target_ext = target_ext.lower()
@@ -52,7 +52,9 @@ def convert_file(src, target_ext, out_dir=None, progress_cb=None,
         return ocr_engine.convert(src, target_ext, out_dir=out_dir)
     if engine == "trace":
         from .engines import trace_engine
-        return trace_engine.convert(src, target_ext, out_dir=out_dir)
+        return trace_engine.convert(
+            src, target_ext, out_dir=out_dir,
+            quality=(options or {}).get("svg_quality", "balanced"))
     if engine == "office":
         from .engines import office_engine, sheets_engine
         if office_engine.available():

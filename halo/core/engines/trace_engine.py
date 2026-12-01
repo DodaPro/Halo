@@ -8,47 +8,96 @@ Real vectorization, not an embedded bitmap:
     copy (line-art result) when a potrace binary ships in tools/
 
 Output is a genuine .svg of paths that stays sharp at any size.
+
+Honest scope: tracing reproduces an image as a stack of flat colour
+shapes. That is the right tool for logos, icons and flat illustration.
+A photograph (or photo-like AI art) has continuous gradients, film
+grain and thousands of colours; its trace is always an approximation
+— smoother with the "high" quality mode, at the cost of a much larger
+SVG and a longer wait. The UI warns about this when analyze_image()
+classifies the source as photographic.
+
+Quality modes (chosen in Settings, passed in by the dispatcher):
+  fast      small trace size, few colour steps — quick preview
+  balanced  the default middle ground
+  high      larger trace size, more colours, finer gradient steps
+
+Flat artwork (few colours) gets crisper corners and palette-safe
+downscaling instead of the photo smoothing treatment.
 """
 
 import os
-import shutil
 import subprocess
-import sys
 import tempfile
 
 from .base import ConversionError, output_path_for
 
+_QUALITIES = {
+    "fast":     dict(cap=800,  color_precision=6, layer_difference=16,
+                     length_threshold=4.0, corner_threshold=60,
+                     filter_speckle=4),
+    "balanced": dict(cap=1024, color_precision=7, layer_difference=12,
+                     length_threshold=3.5, corner_threshold=60,
+                     filter_speckle=4),
+    "high":     dict(cap=2048, color_precision=8, layer_difference=8,
+                     length_threshold=2.5, corner_threshold=50,
+                     filter_speckle=2),
+}
 
-# Tracing cost grows steeply with pixel count and colour complexity:
-# a 3000x2000 photo took ~52 s and a 3.9 MB SVG with the first preset.
-# The trace only needs the image's shapes and colours, not its full
-# resolution (the SVG scales infinitely), so large inputs are first
-# downscaled to this cap — the same photo then traces in ~2.6 s with a
-# 775 KB SVG and smoother gradients thanks to the finer colour steps.
-_TRACE_MAX_DIM = 1024
+# A 256px sample of a photograph holds thousands of distinct colours;
+# a logo or flat illustration holds a few hundred at most.
+_PHOTO_COLOR_THRESHOLD = 1500
 
 
-def _trace_vtracer(src, dst):
+def analyze_image(src):
+    """Classify a raster image as photographic or flat artwork by
+    counting distinct colours in a small sample. Returns a dict with
+    keys: photo (bool), colors (int), width, height. Never raises —
+    an unreadable image reports photo=False and lets convert() fail
+    with the real error."""
+    info = {"photo": False, "colors": 0, "width": 0, "height": 0}
+    try:
+        from PIL import Image
+        with Image.open(src) as im:
+            info["width"], info["height"] = im.size
+            sample = im.convert("RGB")
+            sample.thumbnail((256, 256))
+            colors = sample.getcolors(256 * 256)
+            info["colors"] = len(colors) if colors else 256 * 256
+            info["photo"] = info["colors"] > _PHOTO_COLOR_THRESHOLD
+    except Exception:
+        pass
+    return info
+
+
+def _trace_vtracer(src, dst, quality="balanced"):
     import vtracer
     from PIL import Image
+    preset = dict(_QUALITIES.get(quality, _QUALITIES["balanced"]))
+    photo = analyze_image(src)["photo"]
+    if not photo:
+        # Flat artwork: keep corners crisp, follow edges closely, and
+        # clean anti-aliasing speckle a little harder.
+        preset["corner_threshold"] = 35
+        preset["length_threshold"] = min(preset["length_threshold"], 2.0)
+        preset["filter_speckle"] = max(preset["filter_speckle"], 6)
+    cap = preset.pop("cap")
     config = vtracer.Config(
         hierarchical="stacked",
         mode="spline",
-        filter_speckle=4,
-        color_precision=7,
-        layer_difference=12,
-        corner_threshold=60,
-        length_threshold=3.5,
-        max_iterations=10,
         splice_threshold=45,
+        max_iterations=10,
         path_precision=3,
-    )
+        **preset)
     with Image.open(src) as im:
-        if max(im.size) <= _TRACE_MAX_DIM:
+        if max(im.size) <= cap:
             vtracer.convert_file(src, dst, config=config)
             return
         work = im.convert("RGBA")
-        work.thumbnail((_TRACE_MAX_DIM, _TRACE_MAX_DIM), Image.LANCZOS)
+        # Photos downscale smoothly; flat art downscales by nearest
+        # neighbour so its palette is not polluted with halo colours.
+        method = Image.LANCZOS if photo else Image.NEAREST
+        work.thumbnail((cap, cap), method)
     with tempfile.TemporaryDirectory(prefix="halo-trace-") as tmp:
         prep = os.path.join(tmp, "prep.png")
         work.save(prep)
@@ -75,15 +124,17 @@ def _trace_potrace(potrace, src, dst):
             raise ConversionError("Vector tracing failed.")
 
 
-def convert(src, target_ext, out_dir=None):
+def convert(src, target_ext, out_dir=None, quality="balanced"):
     target_ext = target_ext.lower()
     if target_ext != ".svg":
         raise ConversionError("Trace engine only writes .svg")
     if not os.path.isfile(src):
         raise ConversionError("File not found: %s" % src)
+    if quality not in _QUALITIES:
+        quality = "balanced"
     dst = output_path_for(src, ".svg", out_dir)
     try:
-        _trace_vtracer(src, dst)
+        _trace_vtracer(src, dst, quality=quality)
     except ImportError as exc:
         potrace = _find_potrace()
         if not potrace:

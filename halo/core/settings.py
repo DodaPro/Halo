@@ -20,6 +20,7 @@ DEFAULTS = {
     "output_dir": "",            # used when output_mode == 'fixed'
     "notify_on_done": True,      # tray notification per finished job
     "image_quality": 92,         # JPG/WebP quality
+    "svg_quality": "balanced",   # 'fast' | 'balanced' | 'high'
     "first_run_done": False,
 }
 

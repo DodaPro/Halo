@@ -13,8 +13,9 @@ queue and dispatcher — no second conversion path exists.
 import os
 import sys
 
-from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QDesktopServices, QIcon
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, QUrl
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QIcon,
+                         QPainter, QPen, QPixmap)
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
     QLabel, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton,
@@ -65,6 +66,45 @@ QProgressBar::chunk { background:#0E7C99; border-radius:6px; }
 """
 
 
+def _drawn_icon():
+    """The decided Halo mark — six rounded segments in a circle, the
+    top one lit cyan, on black — drawn in code so the window and tray
+    always have the real icon even where the binary assets are not
+    present (they cannot travel through every distribution channel;
+    the packaged build embeds assets/halo.ico properly)."""
+    icon = QIcon()
+    for size in (16, 24, 32, 48, 64, 128, 256):
+        pix = QPixmap(size, size)
+        pix.fill(Qt.transparent)
+        p = QPainter(pix)
+        p.setRenderHint(QPainter.Antialiasing)
+        # black rounded-square ground
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#05080B"))
+        margin = size * 0.03
+        p.drawRoundedRect(QRectF(margin, margin, size - 2 * margin,
+                                 size - 2 * margin),
+                          size * 0.22, size * 0.22)
+        # six arc segments with gaps; segment 0 sits at the top
+        center = QPointF(size / 2, size / 2)
+        radius = size * 0.32
+        width = size * 0.125
+        span = 34.0            # degrees of arc per segment (rest = gap)
+        step = 60.0
+        for i in range(6):
+            color = QColor("#3FE3FF") if i == 0 else QColor("#F4F7F5")
+            pen = QPen(color, width)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            start = 90.0 - span / 2 - i * step   # Qt: 0 deg = east, CCW
+            p.drawArc(QRectF(center.x() - radius, center.y() - radius,
+                             2 * radius, 2 * radius),
+                      int(start * 16), int(span * 16))
+        p.end()
+        icon.addPixmap(pix)
+    return icon
+
+
 def app_icon():
     root = os.path.abspath(os.path.join(os.path.dirname(__file__),
                                         "..", ".."))
@@ -73,7 +113,7 @@ def app_icon():
         path = os.path.join(root, rel)
         if os.path.isfile(path):
             return QIcon(path)
-    return QIcon()
+    return _drawn_icon()
 
 
 class SettingsDialog(QDialog):
@@ -118,6 +158,16 @@ class SettingsDialog(QDialog):
         self.notify.setChecked(bool(settings.get("notify_on_done")))
         form.addRow(t("notify_done"), self.notify)
 
+        self.svg_box = QComboBox()
+        self.svg_box.addItems([t("q_fast"), t("q_balanced"), t("q_high")])
+        self.svg_box.setCurrentIndex(
+            {"fast": 0, "balanced": 1, "high": 2}.get(
+                str(settings.get("svg_quality")), 1))
+        form.addRow(t("svg_quality"), self.svg_box)
+        hint = QLabel(t("svg_hint"))
+        hint.setWordWrap(True)
+        form.addRow(hint)
+
         report = office_engine.detection_report()
         if report["ms_office"]:
             office_text = t("office_ms")
@@ -153,6 +203,8 @@ class SettingsDialog(QDialog):
         s.set("output_mode",
               "fixed" if self.out_box.currentIndex() == 1 else "same")
         s.set("notify_on_done", self.notify.isChecked())
+        s.set("svg_quality", ["fast", "balanced", "high"][
+            self.svg_box.currentIndex()])
         self.accept()
 
 
@@ -333,15 +385,40 @@ class MainWindow(QMainWindow):
             return self.settings.get("output_dir") or None
         return None
 
+    def _job_options(self):
+        return {"svg_quality": self.settings.get("svg_quality")}
+
+    def _warn_photo_svg(self, paths, target_ext):
+        """Tracing a photograph to SVG only ever yields a flat-colour
+        approximation — say so up front, once per batch, not after
+        the user wonders where the stars went."""
+        if target_ext != ".svg" or not hasattr(self, "tray"):
+            return
+        try:
+            from ..core.engines import trace_engine
+            for path in paths:
+                if trace_engine.analyze_image(path)["photo"]:
+                    self.tray.showMessage(
+                        "Halo", t("svg_photo_warn"), app_icon(), 8000)
+                    return
+        except Exception:
+            pass
+
     def _convert_all(self):
         out_dir = self._output_dir()
-        for entry in list(self.staged):
+        entries = [e for e in list(self.staged)
+                   if e["combo"].currentData()]
+        for target in {e["combo"].currentData() for e in entries}:
+            self._warn_photo_svg(
+                [e["path"] for e in entries
+                 if e["combo"].currentData() == target], target)
+        for entry in entries:
             target = entry["combo"].currentData()
-            if target:
-                job = self.queue.add(entry["path"], target,
-                                     out_dir=out_dir)
-                self._add_job_row(job)
-                self._unstage(entry)
+            job = self.queue.add(entry["path"], target,
+                                 out_dir=out_dir,
+                                 options=self._job_options())
+            self._add_job_row(job)
+            self._unstage(entry)
 
     def _radial_convert(self, files, target_ext):
         """A drop on the radial circle: one real job per file, on the
@@ -349,8 +426,10 @@ class MainWindow(QMainWindow):
         originals (or in the fixed output folder); the tray reports
         each finished job even while the window is hidden."""
         out_dir = self._output_dir()
+        self._warn_photo_svg(files, target_ext)
         for path in files:
-            job = self.queue.add(path, target_ext, out_dir=out_dir)
+            job = self.queue.add(path, target_ext, out_dir=out_dir,
+                                 options=self._job_options())
             self._add_job_row(job)
 
     # -- jobs ----------------------------------------------------------
