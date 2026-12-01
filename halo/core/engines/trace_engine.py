@@ -19,21 +19,40 @@ import tempfile
 from .base import ConversionError, output_path_for
 
 
+# Tracing cost grows steeply with pixel count and colour complexity:
+# a 3000x2000 photo took ~52 s and a 3.9 MB SVG with the first preset.
+# The trace only needs the image's shapes and colours, not its full
+# resolution (the SVG scales infinitely), so large inputs are first
+# downscaled to this cap — the same photo then traces in ~2.6 s with a
+# 775 KB SVG and smoother gradients thanks to the finer colour steps.
+_TRACE_MAX_DIM = 1024
+
+
 def _trace_vtracer(src, dst):
     import vtracer
+    from PIL import Image
     config = vtracer.Config(
         hierarchical="stacked",
         mode="spline",
         filter_speckle=4,
-        color_precision=6,
-        layer_difference=16,
+        color_precision=7,
+        layer_difference=12,
         corner_threshold=60,
-        length_threshold=4.0,
+        length_threshold=3.5,
         max_iterations=10,
         splice_threshold=45,
         path_precision=3,
     )
-    vtracer.convert_file(src, dst, config=config)
+    with Image.open(src) as im:
+        if max(im.size) <= _TRACE_MAX_DIM:
+            vtracer.convert_file(src, dst, config=config)
+            return
+        work = im.convert("RGBA")
+        work.thumbnail((_TRACE_MAX_DIM, _TRACE_MAX_DIM), Image.LANCZOS)
+    with tempfile.TemporaryDirectory(prefix="halo-trace-") as tmp:
+        prep = os.path.join(tmp, "prep.png")
+        work.save(prep)
+        vtracer.convert_file(prep, dst, config=config)
 
 
 def _find_potrace():

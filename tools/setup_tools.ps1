@@ -80,7 +80,7 @@ New-Item -ItemType Directory -Force -Path $TessData | Out-Null
 foreach ($lang in @("ara", "eng")) {
     $file = Join-Path $TessData "$lang.traineddata"
     if (Test-Path $file) {
-        Write-Host "tessdata $lang: already present, skipping."
+        Write-Host "tessdata ${lang}: already present, skipping."
     } else {
         Get-File "https://github.com/tesseract-ocr/tessdata_fast/raw/main/$lang.traineddata" $file
     }
