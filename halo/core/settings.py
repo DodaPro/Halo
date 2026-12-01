@@ -13,7 +13,7 @@ import sys
 
 DEFAULTS = {
     "language": "ar",            # 'ar' | 'en' — UI language
-    "theme": "dark",             # 'dark' | 'light' | 'system'
+    "theme": "light",            # 'dark' | 'light' | 'system'
     "activation_key": "alt",     # 'alt' | 'ctrl+alt' | 'shift' | 'ctrl'
     "autostart": False,          # start with Windows
     "output_mode": "same",       # 'same' folder as source | 'fixed'

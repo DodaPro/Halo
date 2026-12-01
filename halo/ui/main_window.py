@@ -17,9 +17,10 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, QUrl
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QIcon,
                          QPainter, QPen, QPixmap)
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
-    QLabel, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton,
-    QScrollArea, QSizePolicy, QSystemTrayIcon, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame,
+    QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox, QProgressBar,
+    QPushButton, QScrollArea, QSizePolicy, QSystemTrayIcon, QVBoxLayout,
+    QWidget,
 )
 
 from ..core import detector, registry
@@ -27,51 +28,89 @@ from ..core.jobs import DONE, FAILED, CANCELLED, RUNNING, JobQueue
 from ..core.settings import Settings
 from ..core.engines import office_engine
 from . import i18n
+from .colors import color_for, text_on
 from .i18n import t
 from .radial import RadialController
 
-DARK_QSS = """
-QWidget { background:#0B0F14; color:#EAF4F8; font-size:14px; }
-QLabel#title { font-size:26px; font-weight:700; color:#FFFFFF; }
-QFrame#drop { border:2px dashed #2E4A5A; border-radius:16px;
-              background:#0E1620; }
-QFrame#drop:hover { border-color:#42D9F5; }
-QPushButton { background:#15222E; border:1px solid #2E4A5A;
-              border-radius:10px; padding:8px 16px; }
-QPushButton:hover { border-color:#42D9F5; }
-QPushButton#primary { background:#0E3A47; border-color:#42D9F5;
-                      font-weight:700; }
-QComboBox { background:#15222E; border:1px solid #2E4A5A;
-            border-radius:8px; padding:5px 10px; }
-QProgressBar { background:#15222E; border:1px solid #2E4A5A;
-               border-radius:6px; height:12px; text-align:center; }
-QProgressBar::chunk { background:#42D9F5; border-radius:6px; }
-"""
+# Approved design (two calm, flat themes — no neon, no glow):
+#   light (default): warm off-white ground, white cards, coral accent
+#   dark: graphite ground, lighter graphite cards, sky-blue accent
+# Very rounded corners everywhere; format colours live in colors.py.
 LIGHT_QSS = """
-QWidget { background:#F4F7F9; color:#12212B; font-size:14px; }
-QLabel#title { font-size:26px; font-weight:700; color:#0B2A38; }
-QFrame#drop { border:2px dashed #9DB8C4; border-radius:16px;
+QWidget { background:#F3F0EA; color:#26241F; font-size:14px; }
+QLabel { background:transparent; }
+QPushButton:disabled { color:#B9B2A2; border-color:#E7E1D3; }
+QLabel#title { font-size:27px; font-weight:800; color:#1D1B16; }
+QLabel#section { font-size:15px; font-weight:700; color:#6E6858; }
+QLabel#droptitle { font-size:17px; font-weight:700; color:#26241F; }
+QLabel#dropmuted { font-size:13px; color:#8A8474; }
+QFrame#drop { border:2px dashed #D8D0BF; border-radius:20px;
               background:#FFFFFF; }
-QFrame#drop:hover { border-color:#0E7C99; }
-QPushButton { background:#FFFFFF; border:1px solid #9DB8C4;
-              border-radius:10px; padding:8px 16px; }
-QPushButton:hover { border-color:#0E7C99; }
-QPushButton#primary { background:#D8F2F9; border-color:#0E7C99;
-                      font-weight:700; }
-QComboBox { background:#FFFFFF; border:1px solid #9DB8C4;
-            border-radius:8px; padding:5px 10px; }
-QProgressBar { background:#FFFFFF; border:1px solid #9DB8C4;
-               border-radius:6px; height:12px; text-align:center; }
-QProgressBar::chunk { background:#0E7C99; border-radius:6px; }
+QFrame#drop:hover { border-color:#FF6B4A; }
+QFrame#card { background:#FFFFFF; border:1px solid #E4DED2;
+              border-radius:18px; }
+QPushButton { background:#FFFFFF; border:1px solid #DDD5C4;
+              border-radius:14px; padding:9px 18px; }
+QPushButton:hover { border-color:#FF6B4A; }
+QPushButton#primary { background:#FF6B4A; border:1px solid #FF6B4A;
+                      color:#FFFFFF; font-weight:700; font-size:15px;
+                      border-radius:16px; padding:14px; }
+QPushButton#primary:hover { background:#FF7D5F; }
+QPushButton#accent { background:#FF6B4A; border:1px solid #FF6B4A;
+                     color:#FFFFFF; font-weight:700;
+                     border-radius:14px; padding:9px 22px; }
+QPushButton#accent:hover { background:#FF7D5F; }
+QPushButton#small { padding:5px 14px; border-radius:11px;
+                    font-size:13px; }
+QComboBox { background:#FFFFFF; border:1px solid #DDD5C4;
+            border-radius:10px; padding:6px 10px; }
+QProgressBar { background:#ECE7DB; border:none; border-radius:5px;
+               height:10px; }
+QScrollArea { border:none; background:transparent; }
+"""
+DARK_QSS = """
+QWidget { background:#1B1C1F; color:#F2F3F5; font-size:14px; }
+QLabel { background:transparent; }
+QPushButton:disabled { color:#5A5E66; border-color:#2C2E33; }
+QLabel#title { font-size:27px; font-weight:800; color:#FFFFFF; }
+QLabel#section { font-size:15px; font-weight:700; color:#9BA0A8; }
+QLabel#droptitle { font-size:17px; font-weight:700; color:#FFFFFF; }
+QLabel#dropmuted { font-size:13px; color:#9BA0A8; }
+QFrame#drop { border:2px dashed #3C3E45; border-radius:20px;
+              background:#222328; }
+QFrame#drop:hover { border-color:#4DB8FF; }
+QFrame#card { background:#26282D; border:1px solid #33353B;
+              border-radius:18px; }
+QPushButton { background:#26282D; border:1px solid #3A3C43;
+              border-radius:14px; padding:9px 18px; color:#F2F3F5; }
+QPushButton:hover { border-color:#4DB8FF; }
+QPushButton#primary { background:#4DB8FF; border:1px solid #4DB8FF;
+                      color:#0B1520; font-weight:700; font-size:15px;
+                      border-radius:16px; padding:14px; }
+QPushButton#primary:hover { background:#6AC2FF; }
+QPushButton#accent { background:#4DB8FF; border:1px solid #4DB8FF;
+                     color:#0B1520; font-weight:700;
+                     border-radius:14px; padding:9px 22px; }
+QPushButton#accent:hover { background:#6AC2FF; }
+QPushButton#small { padding:5px 14px; border-radius:11px;
+                    font-size:13px; }
+QComboBox { background:#26282D; border:1px solid #3A3C43;
+            border-radius:10px; padding:6px 10px; color:#F2F3F5; }
+QProgressBar { background:#33353B; border:none; border-radius:5px;
+               height:10px; }
+QScrollArea { border:none; background:transparent; }
 """
 
+ACCENTS = {"light": "#FF6B4A", "dark": "#4DB8FF"}
 
-def _drawn_icon():
+
+def _drawn_icon(accent="#4DB8FF"):
     """The decided Halo mark — six rounded segments in a circle, the
-    top one lit cyan, on black — drawn in code so the window and tray
-    always have the real icon even where the binary assets are not
-    present (they cannot travel through every distribution channel;
-    the packaged build embeds assets/halo.ico properly)."""
+    top one lit in the theme accent, on black — drawn in code so the
+    window and tray always have the real icon even where the binary
+    assets are not present (they cannot travel through every
+    distribution channel; the packaged build embeds assets/halo.ico
+    properly)."""
     icon = QIcon()
     for size in (16, 24, 32, 48, 64, 128, 256):
         pix = QPixmap(size, size)
@@ -92,7 +131,7 @@ def _drawn_icon():
         span = 34.0            # degrees of arc per segment (rest = gap)
         step = 60.0
         for i in range(6):
-            color = QColor("#3FE3FF") if i == 0 else QColor("#F4F7F5")
+            color = QColor(accent) if i == 0 else QColor("#F4F7F5")
             pen = QPen(color, width)
             pen.setCapStyle(Qt.RoundCap)
             p.setPen(pen)
@@ -105,7 +144,7 @@ def _drawn_icon():
     return icon
 
 
-def app_icon():
+def app_icon(theme=None):
     root = os.path.abspath(os.path.join(os.path.dirname(__file__),
                                         "..", ".."))
     for rel in (os.path.join("assets", "halo.ico"),
@@ -113,7 +152,7 @@ def app_icon():
         path = os.path.join(root, rel)
         if os.path.isfile(path):
             return QIcon(path)
-    return _drawn_icon()
+    return _drawn_icon(ACCENTS.get(theme or "dark", "#4DB8FF"))
 
 
 class SettingsDialog(QDialog):
@@ -248,8 +287,14 @@ class MainWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
+        root.setContentsMargins(18, 14, 18, 14)
+        root.setSpacing(12)
 
         header = QHBoxLayout()
+        self.icon_label = QLabel()
+        self.icon_label.setPixmap(
+            app_icon(self.settings.get("theme")).pixmap(38, 38))
+        header.addWidget(self.icon_label)
         title = QLabel("Halo")
         title.setObjectName("title")
         header.addWidget(title)
@@ -259,52 +304,62 @@ class MainWindow(QMainWindow):
         header.addWidget(settings_btn)
         root.addLayout(header)
 
-        from PySide6.QtWidgets import QFrame
         self.drop_frame = QFrame()
         self.drop_frame.setObjectName("drop")
-        self.drop_frame.setMinimumHeight(96)
+        self.drop_frame.setMinimumHeight(118)
         drop_layout = QVBoxLayout(self.drop_frame)
-        drop_label = QLabel(t("drop_here"))
-        drop_label.setAlignment(Qt.AlignCenter)
-        drop_label.setWordWrap(True)
-        drop_layout.addWidget(drop_label)
+        drop_layout.setSpacing(4)
+        lines = t("drop_here").split("\n")
+        drop_title = QLabel(lines[0])
+        drop_title.setObjectName("droptitle")
+        drop_title.setAlignment(Qt.AlignCenter)
+        drop_layout.addWidget(drop_title)
+        if len(lines) > 1:
+            drop_hint = QLabel(lines[1])
+            drop_hint.setObjectName("dropmuted")
+            drop_hint.setAlignment(Qt.AlignCenter)
+            drop_layout.addWidget(drop_hint)
+        add_row = QHBoxLayout()
+        add_row.addStretch(1)
         add_btn = QPushButton(t("add_files"))
+        add_btn.setObjectName("accent")
         add_btn.clicked.connect(self._browse)
-        drop_layout.addWidget(add_btn)
+        add_row.addWidget(add_btn)
+        add_row.addStretch(1)
+        drop_layout.addLayout(add_row)
         root.addWidget(self.drop_frame)
 
-        self.files_area = QScrollArea()
-        self.files_area.setWidgetResizable(True)
-        self.files_box = QVBoxLayout()
-        holder = QWidget()
-        files_layout = QVBoxLayout(holder)
-        files_layout.addLayout(self.files_box)
-        files_layout.addStretch(1)
-        self.files_area.setWidget(holder)
-        root.addWidget(self.files_area, 1)
+        jobs_title = QLabel(t("jobs"))
+        jobs_title.setObjectName("section")
+        root.addWidget(jobs_title)
 
+        # One calm list of cards: staged files first, then job cards
+        # (badge + name + thin progress bar + status + cancel).
+        self.items_box = QVBoxLayout()
+        self.items_box.setSpacing(10)
+        holder = QWidget()
+        holder_layout = QVBoxLayout(holder)
+        holder_layout.setContentsMargins(0, 0, 0, 0)
+        holder_layout.addLayout(self.items_box)
+        holder_layout.addStretch(1)
+        items_area = QScrollArea()
+        items_area.setWidgetResizable(True)
+        items_area.setWidget(holder)
+        root.addWidget(items_area, 1)
+
+        bottom = QHBoxLayout()
         convert_btn = QPushButton(t("convert_all"))
         convert_btn.setObjectName("primary")
         convert_btn.clicked.connect(self._convert_all)
-        root.addWidget(convert_btn)
-
-        jobs_title = QLabel(t("jobs"))
-        root.addWidget(jobs_title)
-        self.jobs_box = QVBoxLayout()
-        jobs_holder = QWidget()
-        jobs_holder_layout = QVBoxLayout(jobs_holder)
-        jobs_holder_layout.addLayout(self.jobs_box)
-        jobs_holder_layout.addStretch(1)
-        jobs_area = QScrollArea()
-        jobs_area.setWidgetResizable(True)
-        jobs_area.setWidget(jobs_holder)
-        root.addWidget(jobs_area, 1)
+        bottom.addWidget(convert_btn, 1)
         clear_btn = QPushButton(t("clear_done"))
         clear_btn.clicked.connect(self._clear_finished)
-        root.addWidget(clear_btn)
+        bottom.addWidget(clear_btn)
+        root.addLayout(bottom)
 
     def _build_tray(self):
-        self.tray = QSystemTrayIcon(app_icon(), self)
+        self.tray = QSystemTrayIcon(
+            app_icon(self.settings.get("theme")), self)
         menu = QMenu()
         open_action = QAction(t("open"), self)
         open_action.triggered.connect(self._show_window)
@@ -319,9 +374,14 @@ class MainWindow(QMainWindow):
         self.tray.show()
 
     def _apply_theme(self):
-        self.setStyleSheet(
-            DARK_QSS if self.settings.get("theme") == "dark"
-            else LIGHT_QSS)
+        theme = self.settings.get("theme")
+        self.setStyleSheet(DARK_QSS if theme == "dark" else LIGHT_QSS)
+        icon = app_icon(theme)
+        self.setWindowIcon(icon)
+        if hasattr(self, "icon_label"):
+            self.icon_label.setPixmap(icon.pixmap(38, 38))
+        if hasattr(self, "tray"):
+            self.tray.setIcon(icon)
 
     # -- files ---------------------------------------------------------
     def dragEnterEvent(self, event):
@@ -342,15 +402,18 @@ class MainWindow(QMainWindow):
     def _stage_file(self, path):
         ext = detector.detect(path)
         targets = registry.targets_for(ext) if ext else []
-        # Vertical card per file: a single horizontal row (name + combo
-        # + button) overflows and clips in RTL layouts — cards wrap.
-        card = QVBoxLayout()
+        # Card per file (name + remove on top, format combo below):
+        # a single horizontal row overflows and clips in RTL layouts.
+        frame = QFrame()
+        frame.setObjectName("card")
+        card = QVBoxLayout(frame)
         top = QHBoxLayout()
         name = QLabel(os.path.basename(path))
         name.setWordWrap(True)
         name.setToolTip(path)
         top.addWidget(name, 1)
         remove = QPushButton(t("remove"))
+        remove.setObjectName("small")
         remove.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         top.addWidget(remove)
         card.addLayout(top)
@@ -362,23 +425,18 @@ class MainWindow(QMainWindow):
             combo.addItem(t("unsupported"), None)
             combo.setEnabled(False)
         card.addWidget(combo)
-        entry = {"path": path, "combo": combo, "row": card}
+        entry = {"path": path, "combo": combo, "row": frame}
         remove.clicked.connect(lambda _=False, e=entry: self._unstage(e))
-        self.files_box.addLayout(card)
+        self.items_box.addWidget(frame)
         self.staged.append(entry)
 
-    @staticmethod
-    def _delete_layout(layout):
-        while layout.count():
-            item = layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-            elif item.layout():
-                MainWindow._delete_layout(item.layout())
+    def _remove_card(self, frame):
+        self.items_box.removeWidget(frame)
+        frame.deleteLater()
 
     def _unstage(self, entry):
         self.staged.remove(entry)
-        self._delete_layout(entry["row"])
+        self._remove_card(entry["row"])
 
     def _output_dir(self):
         if self.settings.get("output_mode") == "fixed":
@@ -434,44 +492,72 @@ class MainWindow(QMainWindow):
 
     # -- jobs ----------------------------------------------------------
     def _add_job_row(self, job):
-        # Vertical card: label + cancel on top, progress bar below,
-        # status as a WRAPPING label — long error text must never push
-        # the row off-screen or clip (the RTL bug from the first
-        # Windows test).
-        card = QVBoxLayout()
-        top = QHBoxLayout()
-        label = QLabel(job.label())
-        label.setWordWrap(True)
-        top.addWidget(label, 1)
-        cancel = QPushButton(t("cancel"))
-        cancel.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        cancel.clicked.connect(lambda _=False, j=job: self.queue.cancel(j.id))
-        top.addWidget(cancel)
-        card.addLayout(top)
+        # Design card: coloured format badge, file name, a thin
+        # rounded progress bar in the badge colour, a % / done label
+        # and a small cancel button. A wrapping error line appears
+        # under the row when a job fails — long error text must never
+        # push the card off-screen or clip (the RTL bug from the
+        # first Windows test).
+        color = color_for(job.target_ext)
+        frame = QFrame()
+        frame.setObjectName("card")
+        outer = QVBoxLayout(frame)
+        outer.setSpacing(4)
+        row = QHBoxLayout()
+        badge = QLabel(job.target_ext.upper().lstrip("."))
+        badge.setStyleSheet(
+            "background:%s; color:%s; border-radius:8px; "
+            "padding:3px 10px; font-weight:700; font-size:12px;"
+            % (color.name(), text_on(color).name()))
+        row.addWidget(badge)
+        name = QLabel(os.path.basename(job.src))
+        name.setWordWrap(True)
+        name.setToolTip(job.src)
+        row.addWidget(name)
         bar = QProgressBar()
         bar.setRange(0, 100)
-        card.addWidget(bar)
-        status = QLabel(t("status_queued"))
-        status.setWordWrap(True)
-        status.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        card.addWidget(status)
-        self.jobs_box.addLayout(card)
-        self.job_rows[job.id] = (job, bar, status, cancel, card)
+        bar.setTextVisible(False)
+        bar.setStyleSheet(
+            "QProgressBar::chunk { background:%s; border-radius:5px; }"
+            % color.name())
+        row.addWidget(bar, 1)
+        pct = QLabel(t("status_queued"))
+        pct.setMinimumWidth(52)
+        pct.setAlignment(Qt.AlignCenter)
+        row.addWidget(pct)
+        cancel = QPushButton(t("cancel"))
+        cancel.setObjectName("small")
+        cancel.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        cancel.clicked.connect(lambda _=False, j=job: self.queue.cancel(j.id))
+        row.addWidget(cancel)
+        outer.addLayout(row)
+        error = QLabel("")
+        error.setWordWrap(True)
+        error.hide()
+        outer.addWidget(error)
+        self.items_box.addWidget(frame)
+        self.job_rows[job.id] = (job, bar, pct, cancel, frame, error)
 
     def _refresh_jobs(self):
-        status_text = {
-            "queued": t("status_queued"), "running": t("status_running"),
-            "done": t("status_done"), "failed": t("status_failed"),
-            "cancelled": t("status_cancelled"),
-        }
-        for job_id, (job, bar, status, cancel, _row) in \
+        for job_id, (job, bar, pct, cancel, _frame, error) in \
                 list(self.job_rows.items()):
             bar.setValue(job.progress)
-            text = status_text.get(job.status, job.status)
+            if job.status == DONE:
+                text = t("status_done")
+            elif job.status == FAILED:
+                text = t("status_failed")
+            elif job.status == CANCELLED:
+                text = t("status_cancelled")
+            elif job.status == RUNNING:
+                text = "%d%%" % job.progress
+            else:
+                text = t("status_queued")
+            if pct.text() != text:
+                pct.setText(text)
             if job.status == FAILED and job.error:
-                text = "%s — %s" % (text, job.error)
-            if status.text() != text:
-                status.setText(text)
+                if error.text() != job.error:
+                    error.setText(job.error)
+                    error.show()
             cancel.setEnabled(job.status in ("queued", RUNNING))
             if job.status == DONE and not getattr(job, "_notified", False):
                 job._notified = True
@@ -482,9 +568,10 @@ class MainWindow(QMainWindow):
 
     def _clear_finished(self):
         self.queue.clear_finished()
-        for job_id, (job, _b, _s, _c, row) in list(self.job_rows.items()):
+        for job_id, (job, _b, _p, _c, frame, _e) in \
+                list(self.job_rows.items()):
             if job.status in (DONE, FAILED, CANCELLED):
-                self._delete_layout(row)
+                self._remove_card(frame)
                 del self.job_rows[job_id]
 
     # -- window/tray behaviour ------------------------------------------
