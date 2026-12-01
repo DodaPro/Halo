@@ -48,7 +48,7 @@ from .colors import color_for
 BASE_OUTER_R = 139          # wheel radius for up to ~12 targets
 MAX_OUTER_R = 300           # cap so the wheel stays usable on screen
 HUB_R = 54                  # center hub radius (62 on very big wheels)
-MIN_LABEL_ARC = 52.0        # px of arc each label needs at mid-radius
+MIN_LABEL_ARC = 46.0        # px of arc each label needs at mid-radius
 POP_MARGIN = 38             # window margin: pop-out + shadow never clip
 GENERIC_LABELS = ["PDF", "DOCX", "TXT", "?"]
 
