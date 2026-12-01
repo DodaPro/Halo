@@ -133,9 +133,9 @@ if (Test-Path $PandocExe) {
     } catch { $pandocVer = $null }
     if (-not $pandocVer) { $pandocVer = "3.8.3" }
     $zipUrl = "https://github.com/jgm/pandoc/releases/download/$pandocVer/pandoc-$pandocVer-windows-x86_64.zip"
-    $zipPath = Join-Path $DlDir "pandoc.zip"
+    $zipPath = Join-Path $Downloads "pandoc.zip"
     Get-File $zipUrl $zipPath
-    $tmp = Join-Path $DlDir "pandoc-x"
+    $tmp = Join-Path $Downloads "pandoc-x"
     if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
     Expand-Archive -Path $zipPath -DestinationPath $tmp -Force
     New-Item -ItemType Directory -Force -Path $PandocDir | Out-Null
