@@ -184,8 +184,23 @@ def trigger_active():
 _user32 = ctypes.windll.user32
 _kernel32 = ctypes.windll.kernel32
 
-HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_int,
+HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int,
                               wintypes.WPARAM, wintypes.LPARAM)
+
+# ctypes assumes 32-bit int for return values and arguments unless told
+# otherwise. On 64-bit Windows that truncates HMODULE/HHOOK handles, and
+# SetWindowsHookExW then fails with ERROR_MOD_NOT_FOUND ("The specified
+# module could not be found"). Declare the real pointer-sized signatures.
+_user32.SetWindowsHookExW.restype = ctypes.c_void_p
+_user32.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC,
+                                      ctypes.c_void_p, wintypes.DWORD]
+_user32.CallNextHookEx.restype = ctypes.c_ssize_t
+_user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int,
+                                   wintypes.WPARAM, wintypes.LPARAM]
+_user32.UnhookWindowsHookEx.restype = wintypes.BOOL
+_user32.UnhookWindowsHookEx.argtypes = [ctypes.c_void_p]
+_kernel32.GetModuleHandleW.restype = ctypes.c_void_p
+_kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
 
 
 def _mouse_proc(nCode, wParam, lParam):
@@ -243,11 +258,17 @@ _hooks = []
 
 def install_hooks():
     module = _kernel32.GetModuleHandleW(None)
+    ctypes.set_last_error(0)
     h1 = _user32.SetWindowsHookExW(WH_MOUSE_LL, _mouse_hook_proc, module, 0)
+    err1 = ctypes.get_last_error()
+    ctypes.set_last_error(0)
     h2 = _user32.SetWindowsHookExW(WH_KEYBOARD_LL, _keyboard_hook_proc,
                                    module, 0)
-    if not h1 or not h2:
-        raise ctypes.WinError(ctypes.get_last_error())
+    err2 = ctypes.get_last_error()
+    if not h1:
+        raise ctypes.WinError(err1)
+    if not h2:
+        raise ctypes.WinError(err2)
     _hooks.extend([h1, h2])
     log("Hooks installed (mouse + keyboard, low-level, system-wide).")
 
