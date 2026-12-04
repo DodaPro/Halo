@@ -101,7 +101,8 @@ def find_ffmpeg():
 
 def _probe_media(ffmpeg, src):
     """One banner probe (no ffprobe needed, so a single bundled
-    binary is enough) returning (duration_seconds, sample_rate)."""
+    binary is enough) returning
+    (duration_seconds, sample_rate, has_audio_stream)."""
     proc = subprocess.run([ffmpeg, "-i", src], capture_output=True,
                           text=True, encoding="utf-8", errors="replace")
     text = proc.stderr or ""
@@ -114,7 +115,9 @@ def _probe_media(ffmpeg, src):
     m = re.search(r"Audio:.*?(\d+)\s*Hz", text)
     if m:
         rate = int(m.group(1))
-    return duration, rate
+    has_audio = re.search(r"Stream #\d+:\d+[^:]*: Audio:", text) \
+        is not None
+    return duration, rate, has_audio
 
 
 def _probe_duration(ffmpeg, src):
@@ -125,12 +128,15 @@ def _probe_sample_rate(ffmpeg, src):
     return _probe_media(ffmpeg, src)[1]
 
 
-def _stderr_tail(err_file, lines=1):
+def _stderr_tail(err_file, lines=3):
+    """The last few lines of FFmpeg's log, joined — the single last
+    line alone ("Error opening output files: Invalid argument") hides
+    the actual reason, which FFmpeg prints just above it."""
     try:
         err_file.seek(0)
         text = err_file.read().decode("utf-8", errors="replace")
         rows = [r for r in text.strip().splitlines() if r.strip()]
-        return rows[-lines] if rows else ""
+        return " — ".join(rows[-lines:]) if rows else ""
     except Exception:
         return ""
 
@@ -223,7 +229,15 @@ def convert(src, target_ext, out_dir=None, progress_cb=None,
                 progress_cb(100)
             return dst
 
-    duration = _probe_duration(ffmpeg, src)
+    duration, _rate, has_audio = _probe_media(ffmpeg, src)
+    if target_ext in _AUDIO_TARGETS and not has_audio:
+        # Extracting sound from a file with no audio track (a silent
+        # video) fails inside FFmpeg with the cryptic "Output file
+        # does not contain any stream / Error opening output files:
+        # Invalid argument" — say what is actually wrong instead.
+        raise ConversionError(
+            "This file has no audio track — there is no sound to "
+            "extract from it.")
     progress_args = ["-progress", "pipe:1", "-nostats"]
 
     try:
@@ -257,6 +271,14 @@ def convert(src, target_ext, out_dir=None, progress_cb=None,
 
     if rc != 0 or not os.path.isfile(dst) or os.path.getsize(dst) == 0:
         _remove_quietly(dst)
+        if target_ext in _AUDIO_TARGETS \
+                and "does not contain any stream" in tail:
+            # Backstop for the no-audio-track case (see the probe
+            # check above) if a future FFmpeg phrases it differently
+            # in the banner but keeps this line in the log.
+            raise ConversionError(
+                "This file has no audio track — there is no sound to "
+                "extract from it.")
         raise ConversionError(
             "FFmpeg could not convert this file.%s"
             % (" (%s)" % tail if tail else ""))

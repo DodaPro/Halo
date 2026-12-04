@@ -88,16 +88,13 @@ REGISTRY = {
         ],
     },
     # ---------------- Office documents ----------------
-    ".docx": {
-        "category": "office",
-        "targets": [
-            (".pdf", "office"), (".txt", "office"), (".html", "office"),
-            (".odt", "office"),
-            # Pandoc family routes (no Office suite needed)
-            (".md", "docs"), (".epub", "docs"), (".rtf", "docs"),
-            (".tex", "docs"),
-        ],
-    },
+    # NOTE: .docx and .odt are NOT here — they belong to the Pandoc
+    # document family below and convert entirely through the built-in
+    # docs engine. They used to route .pdf/.txt/.html/.docx through
+    # the office engine, which made those conversions fail on any
+    # machine without MS Office/LibreOffice even though Pandoc does
+    # them natively. The office engine remains only for formats with
+    # no built-in route (.xlsx with the sheets fallback, .pptx).
     ".xlsx": {
         "category": "office",
         "targets": [
@@ -108,14 +105,6 @@ REGISTRY = {
         "category": "office",
         "targets": [
             (".pdf", "office"), (".odp", "office"),
-        ],
-    },
-    ".odt": {
-        "category": "office",
-        "targets": [
-            (".docx", "office"), (".pdf", "office"), (".txt", "office"),
-            (".md", "docs"), (".epub", "docs"), (".rtf", "docs"),
-            (".tex", "docs"), (".html", "docs"),
         ],
     },
     ".csv": {
@@ -147,7 +136,7 @@ for _ext in _SUBTITLE_FORMATS:
                       "targets": _subtitle_targets(_ext)}
 for _ext in _FONT_FORMATS:
     REGISTRY[_ext] = {"category": "font", "targets": _font_targets(_ext)}
-for _ext in (".md", ".rtf", ".html", ".epub", ".tex"):
+for _ext in (".md", ".rtf", ".html", ".epub", ".tex", ".docx", ".odt"):
     REGISTRY[_ext] = {"category": "document", "targets": _doc_targets(_ext)}
 
 REGISTRY[".svg"] = {
